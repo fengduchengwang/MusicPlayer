@@ -1,0 +1,327 @@
+//
+//  UserVC.m
+//  Ours
+//
+//  Created by hao on 2023/4/24.
+//
+
+#import "UserVC.h"
+#import "SearchVC.h"
+#import "ListView.h"
+#import "EditSongListAlert.h"
+
+@interface UserVC ()
+@property (nonatomic, strong) UIView *header;
+@property (nonatomic, strong) UIView *list;
+@property (nonatomic, strong) UIView *customList;
+@property (nonatomic, strong) UIView *functionList;
+@property (nonatomic, assign) BOOL didSetCloseTime;
+@end
+
+@implementation UserVC
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    
+    [self.navBar.leftBtn setImage:nil forState:UIControlStateNormal];
+    UIImageView *leftImage = [[UIImageView alloc] initWithFrame:CGRectMake(15, StatusBarHeight + 8, 25, 25)];
+    leftImage.image = [Tools resetImageName:@"ic_graymore" color:UIColor.blackColor];
+    leftImage.userInteractionEnabled = NO;
+    [self.navBar addSubview:leftImage];
+    
+    UIImageView *rightImage = [[UIImageView alloc] initWithFrame:CGRectMake(ScreenWidth - 15 - 25, StatusBarHeight + 8, 25, 25)];
+    rightImage.userInteractionEnabled = NO;
+    rightImage.image = [Tools resetImageName:@"ic_graysearch" color:UIColor.blackColor];
+    [self.navBar addSubview:rightImage];
+    
+    CAGradientLayer *gradient = [CAGradientLayer layer];
+    gradient.frame = self.navBar.bounds;
+    gradient.colors = @[(id)COLORA(0, 153, 255, 0.2).CGColor, (id)COLORA(0, 153, 255, 0.01).CGColor];
+    gradient.startPoint = CGPointMake(0, 0);
+    gradient.endPoint = CGPointMake(0, 1);
+    [self.navBar.layer insertSublayer:gradient atIndex:0];
+    
+    [self.navBar showRightBtn];
+    self.navBar.rightBtnClick = ^{
+        SearchVC *search = [[SearchVC alloc] init];
+        search.modalPresentationStyle = UIModalPresentationPageSheet;
+        search.navigationBarHidden = YES;
+        [VC presentViewController:search animated:YES completion:nil];
+    };
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(userInfoUpdate) name:@"UserInfoUpdate" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(musicListUpdate) name:@"MusicListUpdate" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(songListUpdate) name:@"SongListUpdate" object:nil];
+}
+
+- (void)songListUpdate {
+    [self loadCustomList];
+}
+
+- (void)userInfoUpdate {
+    [self loadHeader];
+}
+
+- (void)musicListUpdate {
+    [self loadHeader];
+    [self loadList];
+}
+
+- (void)backBtnClick:(UIButton *)btn {
+    [VC showViewControllerWithName:UserEditPage];
+}
+
+- (void)loadView {
+    [super loadView];
+    [self loadUI];
+}
+
+- (void)loadUI {
+    _header = [[UIView alloc] initWithFrame:CGRectMake(LeftMargin, 12, SafeWidth, 90)];
+    _header.backgroundColor = UIColor.whiteColor;
+    [_header showRadius:20];
+    [self.contentView addSubview:_header];
+    
+    _list = [[UIView alloc] initWithFrame:CGRectMake(LeftMargin, _header.bottom + 12, SafeWidth, 2*60)];
+    _list.backgroundColor = UIColor.whiteColor;
+    [_list showRadius:10];
+    [self.contentView addSubview:_list];
+    
+    _customList = [[UIView alloc] initWithFrame:CGRectMake(LeftMargin, _list.bottom + 12, SafeWidth, 0)];
+    _customList.backgroundColor = UIColor.whiteColor;
+    [_customList showRadius:10];
+    [self.contentView addSubview:_customList];
+    
+    _functionList = [[UIView alloc] initWithFrame:CGRectMake(LeftMargin, _customList.bottom + 12, SafeWidth, 1*60)];
+    _functionList.backgroundColor = UIColor.whiteColor;
+    [_functionList showRadius:10];
+    [self.contentView addSubview:_functionList];
+    
+    [self loadHeader];
+    [self loadList];
+    [self loadCustomList];
+    self.didSetCloseTime = NO;
+    [self loadFunctionList];
+}
+
+- (void)loadHeader {
+    [_header.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
+    
+    UIImage *image = [CacheManager objectForKey:@"UserHeaderImage"];
+    NSString *nameString = [CacheManager stringValueForKey:@"UserName"];
+    NSInteger songCount = [MusicManager getAllMusicIds].count;
+    nameString = nameString?:@"星河";
+    UIImageView *imageView = [[UIImageView alloc] initWithFrame:CGRectMake(15, 15, 60, 60)];
+    if (image) {
+        imageView.image = image;
+    }else {
+        imageView.image = ImageWithName(@"header");
+    }
+    [imageView showRadius:imageView.height/2];
+    [_header addSubview:imageView];
+    
+    ImageTextBtn *name = [[ImageTextBtn alloc] initWithFrame:CGRectMake(imageView.right + 10, 15, 200, 35) title:nameString color:TextBlackColor font:18 icon:@"ic_star"];
+    name.titleLabel.font = FONT_BOLD(18);
+    name.type = NLHaoBtnType7;
+    [_header addSubview:name];
+    
+    UILabel *desc = [[UILabel alloc] initWithFrame:CGRectMake(imageView.right + 10, 45, 200, 25)];
+    desc.textColor = TextGrayColor;
+    desc.font = FONT(12);
+    desc.text = StrFormat(@"你的歌单一共有%@首歌", @(songCount));
+    [_header addSubview:desc];
+}
+
+- (void)loadList {
+    [_list.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
+
+    NSInteger likeCount = [MusicManager getLikeMusicIds].count;
+    NSInteger singerCount = [MusicManager getLAllSingers].count;
+    NSArray *arr = @[@{@"title":@"收藏", @"desc":StrFormat(@"%ld首", likeCount), @"icon":@"tab_music_like"}, @{@"title":@"歌手", @"desc":StrFormat(@"%ld人", singerCount), @"icon":@"ic_singer_list"}];
+    for (int i = 0; i < arr.count; i++) {
+        NSDictionary *dic = arr[i];
+        ListView *btn = [[ListView alloc] initWithFrame:CGRectMake(0, 60*i, _list.width, 60) dic:dic];
+        btn.tag = i;
+        [btn addTarget:self action:@selector(listAction:) forControlEvents:UIControlEventTouchUpInside];
+        [_list addSubview:btn];
+        if (i < arr.count - 1) {
+            UIView *line = [[UIView alloc] initWithFrame:CGRectMake(30, btn.height - 1, _list.width - 55, 0.8)];
+            line.backgroundColor = LineGrayColor;
+            [btn addSubview:line];
+        }
+    }
+}
+ 
+- (void)loadCustomList {
+    [_customList.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
+    NSMutableArray *infos = [NSMutableArray array];
+    NSArray *songList = [MusicManager getSongListNames];
+    for (int i = 0; i < songList.count; i++) {
+        NSString *name = songList[i];
+        NSInteger count = [MusicManager getSongListWithName:name].count;
+        NSMutableDictionary *dic = [NSMutableDictionary dictionary];
+        dic[@"title"] = name;
+        dic[@"desc"] = StrFormat(@"%@首", @(count));
+        dic[@"icon"] = @"tab_home";
+        [infos addObject:dic];
+    }
+    _customList.height = infos.count * 60 + 60;
+    for (int i = 0; i < infos.count; i++) {
+        NSDictionary *dic = infos[i];
+        ListView *btn = [[ListView alloc] initWithFrame:CGRectMake(0, 60*i, _list.width, 60) dic:dic];
+        btn.tag = i;
+        [btn addTarget:self action:@selector(customListAction:) forControlEvents:UIControlEventTouchUpInside];
+        [btn addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(songListLongPress:)]];
+        [_customList addSubview:btn];
+        UIView *line = [[UIView alloc] initWithFrame:CGRectMake(30, btn.height - 1, _list.width - 55, 0.8)];
+        line.backgroundColor = LineGrayColor;
+        [btn addSubview:line];
+    }
+    UIButton *addBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    addBtn.frame = CGRectMake(_customList.width/2 - 20, infos.count * 60 + 10, 40, 40);
+    [addBtn setBackgroundImage:ImageWithName(@"ic_add_list") forState:UIControlStateNormal];
+    [addBtn addTarget:self action:@selector(addBtnClick) forControlEvents:UIControlEventTouchUpInside];
+    [_customList addSubview:addBtn];
+    
+    _functionList.y = _customList.bottom + 12;
+    self.contentView.contentSize = CGSizeMake(ScreenWidth, MAX(_functionList.bottom + 20, self.contentView.height + 1));
+}
+
+- (void)loadFunctionList {
+    [_functionList.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
+    NSArray *arr = @[@{@"title":@"定时关闭", @"desc":self.didSetCloseTime ? @"已开启" : @"未开启", @"icon":@"ic_timedown"}];
+    for (int i = 0; i < arr.count; i++) {
+        NSDictionary *dic = arr[i];
+        ListView *btn = [[ListView alloc] initWithFrame:CGRectMake(0, 60*i, _list.width, 60) dic:dic];
+        [btn.right setTitleColor:self.didSetCloseTime ? MainColor : TextGrayColor forState:UIControlStateNormal];
+        btn.tag = i;
+        [btn addTarget:self action:@selector(timeAction:) forControlEvents:UIControlEventTouchUpInside];
+        [_functionList addSubview:btn];
+        if (i < arr.count - 1) {
+            UIView *line = [[UIView alloc] initWithFrame:CGRectMake(30, btn.height - 1, _list.width - 55, 0.8)];
+            line.backgroundColor = LineGrayColor;
+            [btn addSubview:line];
+        }
+    }
+}
+
+- (void)addBtnClick {
+    EditSongListAlert *alert = [[EditSongListAlert alloc] initWithName:@""];
+    [alert show];
+}
+
+- (void)songListLongPress:(UILongPressGestureRecognizer *)gesture {
+    UIView *view = gesture.view;
+    NSArray *songList = [MusicManager getSongListNames];
+    NSString *name = songList[view.tag];
+    UIAlertController *alertVC = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    UIAlertAction *cancel = [UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
+        NSLog(@"取消");
+    }];
+    UIAlertAction *edit = [UIAlertAction actionWithTitle:@"编辑歌单" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        EditSongListAlert *alert = [[EditSongListAlert alloc] initWithName:name];
+        [alert show];
+    }];
+    UIAlertAction *delete = [UIAlertAction actionWithTitle:@"删除歌单" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [self deleteSongList:name];
+    }];
+    
+    [alertVC addAction:cancel];
+    [alertVC addAction:edit];
+    [alertVC addAction:delete];
+    [VC presentViewController:alertVC animated:YES completion:nil];
+}
+
+- (void)deleteSongList:(NSString *)listName {
+    UIAlertController *alertVC = [UIAlertController alertControllerWithTitle:StrFormat(@"确定要删除%@?", listName) message:nil preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertAction *cancel = [UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
+        NSLog(@"取消");
+    }];
+    UIAlertAction *delete = [UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+        [MusicManager deleteSongList:listName];
+    }];
+    
+    [alertVC addAction:cancel];
+    [alertVC addAction:delete];
+    [VC presentViewController:alertVC animated:YES completion:nil];
+}
+
+- (void)listAction:(UIButton *)btn {
+    if (btn.tag == 0) {
+        [VC switchTabAtIndex:TabIndexLike];
+    }else if (btn.tag == 1) {
+        [VC showViewControllerWithName:SingerListPage];
+    }
+}
+
+- (void)customListAction:(UIButton *)btn {
+    NSArray *songList = [MusicManager getSongListNames];
+    NSString *name = songList[btn.tag];
+    [VC showViewControllerWithName:CustomListPage param:@{@"name":NotNull(name)}];
+}
+
+- (void)timeAction:(UIButton *)btn {
+    NSString *time;
+    if (self.didSetCloseTime) {
+        NSInteger closeTime = [CacheManager intValueForKey:@"CloseTime"];
+        NSInteger restTime = closeTime - [[NSDate date] timeIntervalSince1970];
+        NSString *hour = StrFormat(@"%ld", restTime/3600);
+        NSString *minute = StrFormat(@"%02ld", (restTime/60)%60);
+        if ([hour isEqualToString:@"00"] || [hour isEqualToString:@"0"]) {
+            time =  StrFormat(@"%@分钟后停止播放", minute);
+        }else {
+            time = StrFormat(@"%@小时%@分钟后停止播放", hour, minute);
+        }
+    }
+    UIAlertController *alertVC = [UIAlertController alertControllerWithTitle:time ?: @"定时停止播放" message:@"计时结束后将播放完最后一曲" preferredStyle:UIAlertControllerStyleActionSheet];
+    UIAlertAction *cancel = [UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
+        NSLog(@"取消定时");
+    }];
+    UIAlertAction *ten = [UIAlertAction actionWithTitle:@"10分钟" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [self closeAfterTime:10];
+    }];
+    UIAlertAction *twenty = [UIAlertAction actionWithTitle:@"20分钟" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [self closeAfterTime:20];
+    }];
+    UIAlertAction *thirty = [UIAlertAction actionWithTitle:@"30分钟" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [self closeAfterTime:30];
+    }];
+    UIAlertAction *oneHour = [UIAlertAction actionWithTitle:@"1小时" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [self closeAfterTime:60];
+    }];
+    UIAlertAction *threeHour = [UIAlertAction actionWithTitle:@"3小时" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [self closeAfterTime:180];
+    }];
+    UIAlertAction *close = [UIAlertAction actionWithTitle:@"关闭计时" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        App.willStop = NO;
+        [Tools showToast:@"已经关闭播放倒计时" time:1.5];
+        self.didSetCloseTime = NO;
+        [self loadFunctionList];
+    }];
+    [alertVC addAction:cancel];
+    [alertVC addAction:ten];
+    [alertVC addAction:twenty];
+    [alertVC addAction:thirty];
+    [alertVC addAction:oneHour];
+    [alertVC addAction:threeHour];
+    [alertVC addAction:close];
+    [VC presentViewController:alertVC animated:YES completion:nil];
+}
+
+- (void)closeAfterTime:(NSInteger)mins {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(mins*60.0*NSEC_PER_SEC)), dispatch_get_main_queue(),^{
+        App.willStop = YES;
+        [Tools showToast:@"当前歌曲播放结束后将停止播放" time:2];
+        self.didSetCloseTime = NO;
+        [self loadFunctionList];
+    });
+    NSInteger closeTime = [[NSDate date] timeIntervalSince1970] + mins*60;
+    [CacheManager setInt:closeTime forKey:@"CloseTime"];
+    self.didSetCloseTime = YES;
+    [self loadFunctionList];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+@end
