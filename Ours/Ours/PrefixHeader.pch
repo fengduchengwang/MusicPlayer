@@ -1,0 +1,38 @@
+//
+//  PrefixHeader.pch
+//  Ours
+//
+//  Created by hao on 2023/1/3.
+//
+
+#ifndef PrefixHeader_pch
+#define PrefixHeader_pch
+
+#ifdef __OBJC__
+#import <UIKit/UIKit.h>
+#import <Foundation/Foundation.h>
+#import "AppDelegate.h"
+#import "DefineManager.h"
+#import "Tools.h"
+#import "MusicManager.h"
+#import "VCManager.h"
+#import "NetworkManager.h"
+#import "MJRefresh.h"
+#import "MJExtension.h"
+#import "PageDefineManager.h"
+#import "ApiDefineManager.h"
+#import "UIView+Addition.h"
+#import "UIImageView+Broken.h"
+#import "UILabel+Addition.h"
+#import "Masonry.h"
+#import "SDWebImage-umbrella.h"
+#import "RouteManager.h"
+#import "BaseButton.h"
+#import "ImageTextBtn.h"
+#import "LoginManager.h"
+#import "CacheManager.h"
+#import "ThirdTool.h"
+#import "AppManager.h"
+#endif
+
+#endif /* PrefixHeader_pch */

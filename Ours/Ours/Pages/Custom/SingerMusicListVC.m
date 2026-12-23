@@ -1,0 +1,83 @@
+//
+//  SingerMusicListVC.m
+//  Ours
+//
+//  Created by hao on 2023/4/27.
+//
+
+#import "SingerMusicListVC.h"
+#import "MusicModel.h"
+#import "MusicListCell.h"
+#import "PlayerVC.h"
+
+@interface SingerMusicListVC () <UITableViewDelegate, UITableViewDataSource, UIScrollViewDelegate>
+@property (nonatomic, strong) UITableView *tableView;
+@end
+
+@implementation SingerMusicListVC
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = self.name;
+    self.contentView.scrollEnabled = NO;
+    
+    CAGradientLayer *gradient = [CAGradientLayer layer];
+    gradient.frame = self.navBar.bounds;
+    gradient.colors = @[(id)COLORA(0, 153, 255, 0.2).CGColor, (id)COLORA(0, 153, 255, 0.01).CGColor];
+    gradient.startPoint = CGPointMake(0, 0);
+    gradient.endPoint = CGPointMake(0, 1);
+    [self.navBar.layer insertSublayer:gradient atIndex:0];
+    
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(musicChanged:) name:@"MusicChanged" object:nil];
+    
+    [self loadUI];
+}
+
+- (void)musicChanged:(NSNotification *)noti {
+    [self.tableView reloadData];
+}
+
+- (void)loadUI {
+    [self.contentView addSubview:self.tableView];
+}
+
+- (UITableView *)tableView {
+    if (!_tableView) {
+        _tableView = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, self.contentView.height) style:UITableViewStyleGrouped];
+        _tableView.backgroundColor = UIColor.whiteColor;
+        _tableView.delegate = self;
+        _tableView.dataSource = self;
+        _tableView.separatorColor = ClearColor;
+        _tableView.rowHeight = 70;
+        _tableView.tableHeaderView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, 0.1)];
+    }
+    return _tableView;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return 1;
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.musicList.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    MusicListCell *cell = [MusicListCell musicCellWithTableView:tableView cellId:@"Singer"];
+    [cell loadMusic:self.musicList[indexPath.row]];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    MusicModel *music = [MusicManager getMusicWithId:self.musicList[indexPath.row]];
+    PlayVC.musicIds = self.musicList;
+    PlayVC.playingMusic = music.idStr;
+    PlayVC.from = @"Singer";
+    [self.navigationController pushViewController:PlayVC animated:YES];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+@end
