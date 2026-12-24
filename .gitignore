@@ -1,0 +1,7 @@
+# CocoaPods
+/Ours/Pods/
+/Ours/Podfile.lock
+/Ours/Ours.xcworkspace/
+
+# Xcode user settings
+xcuserdata/
