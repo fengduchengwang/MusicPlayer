@@ -9,18 +9,11 @@
 #import "LanuchManager.h"
 #import "PlayerVC.h"
 
-@interface AppDelegate ()
-
-@end
-
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
     [LanuchManager launch];
-    [VC configureWithWindow:self.window];
-    [self.window makeKeyAndVisible];
-    [[UIApplication sharedApplication] beginReceivingRemoteControlEvents];
+    [application beginReceivingRemoteControlEvents];
     return YES;
 }
 
@@ -49,23 +42,40 @@
     }
 }
 
-- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(nonnull NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options {
-    if([[url absoluteString] hasPrefix:@"HaoPlayer"]) {
-        [MusicManager shareMusic];
-        return YES;
-    }
-    return NO;
+@end
+
+@interface PlayerSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+
+@implementation PlayerSceneDelegate
+
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session
+      options:(UISceneConnectionOptions *)connectionOptions {
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    // 页面初始化时就会读取主窗口的安全区。
+    AppDelegate *appDelegate = (AppDelegate *)UIApplication.sharedApplication.delegate;
+    appDelegate.window = self.window;
+    [VC configureWithWindow:self.window];
+    [self.window makeKeyAndVisible];
+    [self scene:scene openURLContexts:connectionOptions.URLContexts];
 }
 
-- (void)applicationDidBecomeActive:(UIApplication *)application {
-//    [MusicManager shareMusic];
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts {
+    for (UIOpenURLContext *context in contexts) {
+        if ([context.URL.scheme.lowercaseString isEqualToString:@"haoplayer"]) {
+            [MusicManager shareMusic];
+            break;
+        }
+    }
 }
 
 /**
  *  程序进入后台，应该是要继续播放
  *
  */
-- (void)applicationDidEnterBackground:(UIApplication *)application {
+- (void)sceneDidEnterBackground:(UIScene *)scene {
+    UIApplication *application = UIApplication.sharedApplication;
     UIBackgroundTaskIdentifier taskID = [application beginBackgroundTaskWithExpirationHandler:^{
     
     }];

@@ -134,12 +134,16 @@
 
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
     NSMutableArray *tabBarBtnArray = [NSMutableArray array];
-    int index = [NSNumber numberWithUnsignedInteger:[tabBar.items indexOfObject:item]].intValue;
+    NSUInteger index = [tabBar.items indexOfObject:item];
     for (int i = 0 ;i < tabBar.subviews.count; i++ ) {
        UIView *tabBarButton = tabBar.subviews[i];
        if ([tabBarButton isKindOfClass:NSClassFromString(@"UITabBarButton")]) {
            [tabBarBtnArray addObject:tabBarButton];
        }
+    }
+    // 系统标签栏的子视图结构可能变化，找不到对应按钮时跳过动画。
+    if (index >= tabBarBtnArray.count) {
+        return;
     }
     UIView *tabBarButton = tabBarBtnArray[index];
     for (UIView *view in tabBarButton.subviews) {

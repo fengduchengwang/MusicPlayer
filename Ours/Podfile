@@ -1,5 +1,4 @@
-# Uncomment the next line to define a global platform for your project
-  platform :ios, '12.0'
+platform :ios, '17.6'
 
 target 'Ours' do
   # Comment the next line if you don't want to use dynamic frameworks
@@ -17,4 +16,30 @@ target 'Ours' do
   pod 'SDWebImage'
   pod 'TZImagePickerController'
 
+end
+
+post_install do |installer|
+  # 旧版依赖的部署版本低于 Xcode 27 支持的范围，继承 Pods 工程的版本。
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings.delete('IPHONEOS_DEPLOYMENT_TARGET')
+    end
+  end
+
+  # AFNetworking 4 已通过 netinet/in.h 引入 IPv6 定义，新 SDK 禁止直接引用 in6.h。
+  %w[AFHTTPSessionManager AFNetworkReachabilityManager].each do |name|
+    file = installer.sandbox.root + "AFNetworking/AFNetworking/#{name}.m"
+    next unless file.file?
+
+    source = file.read
+    next unless source.sub!("#import <netinet6/in6.h>\n", '')
+
+    mode = file.stat.mode
+    begin
+      file.chmod(mode | 0200)
+      file.write(source)
+    ensure
+      file.chmod(mode)
+    end
+  end
 end

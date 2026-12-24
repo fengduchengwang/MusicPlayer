@@ -25,13 +25,13 @@
 #define SafeWidth                   (ScreenWidth - 2*LeftMargin)
 #define ScreenWidth                 ([UIScreen mainScreen].bounds.size.width)
 #define ScreenHeight                ([UIScreen mainScreen].bounds.size.height)
-#define StatusBarHeight             ([[UIApplication sharedApplication] statusBarFrame].size.height)
+#define TopWindow                   ((AppDelegate *)UIApplication.sharedApplication.delegate).window
+#define StatusBarHeight             MAX(TopWindow.safeAreaInsets.top, TopWindow.windowScene.statusBarManager.statusBarFrame.size.height)
 #define NavigationBarHeight         (44.0 + StatusBarHeight)
-#define TabBarHeight                (StatusBarHeight > 20 ? 83.0 : 49.0)
-#define SafeAreaBottomHeight        (StatusBarHeight > 20 ? 34.0 : 0)
+#define SafeAreaBottomHeight        (TopWindow.safeAreaInsets.bottom)
+#define TabBarHeight                (49.0 + SafeAreaBottomHeight)
 #define WScale                      (ScreenWidth/375.0)            // 宽度比例 - 相对于375屏
 
-#define TopWindow                   [[[UIApplication sharedApplication] windows] firstObject]
 #define kWeakself                   __weak typeof(self) weakSelf = self
 
 #define IOS_VRESION_11              ([[[UIDevice currentDevice] systemVersion] floatValue] >= 11)
