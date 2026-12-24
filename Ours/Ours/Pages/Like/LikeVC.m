@@ -70,6 +70,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    [Tools setEmptyMessage:self.musicList.count ? nil : @"还没有收藏\n左滑歌曲或在播放页点爱心即可收藏" table:tableView];
     return self.musicList.count;
 }
 
@@ -80,25 +81,29 @@
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    MusicModel *music = [MusicManager getMusicWithId:self.musicList[indexPath.row]];
-    PlayVC.musicIds = self.musicList;
-    PlayVC.playingMusic = music.idStr;
-    PlayVC.from = @"Like";
-    [self.navigationController pushViewController:PlayVC animated:YES];
+    if (indexPath.row >= self.musicList.count || self.navigationController.transitionCoordinator ||
+        [self.navigationController.viewControllers containsObject:PlayVC]) return;
+    NSString *musicID = self.musicList[indexPath.row];
+    [PlayVC selectTrack:musicID queue:self.musicList source:@"Like" name:nil];
+    if ([PlayVC.playingMusic isEqualToString:musicID]) [self.navigationController pushViewController:PlayVC animated:YES];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSString *track = self.musicList[indexPath.row];
     UIContextualAction *like = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"取消收藏" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
-        [MusicManager cancelLikeMusic:self.musicList[indexPath.row]];
+        [MusicManager cancelLikeMusic:track];
+        completionHandler(YES);
     }];
     like.backgroundColor = TextLightGrayColor;
     
     UIContextualAction *top = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"置顶" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
-        [MusicManager likeMusicToTop:self.musicList[indexPath.row]];
+        [MusicManager likeMusicToTop:track];
+        completionHandler(YES);
     }];
     top.backgroundColor = MainColor;
     
     UISwipeActionsConfiguration *config = [UISwipeActionsConfiguration configurationWithActions:@[like, top]];
+    config.performsFirstActionWithFullSwipe = NO;
     return config;
 }
 

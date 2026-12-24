@@ -9,14 +9,16 @@
 #import "SearchVC.h"
 #import "ListView.h"
 #import "EditSongListAlert.h"
-#import "FileManager.h"
+#import "PlayerVC.h"
 
 @interface UserVC ()
 @property (nonatomic, strong) UIView *header;
 @property (nonatomic, strong) UIView *list;
 @property (nonatomic, strong) UIView *customList;
 @property (nonatomic, strong) UIView *functionList;
-@property (nonatomic, assign) BOOL didSetCloseTime;
+@property (nonatomic, assign) NSUInteger singerGeneration;
+@property (nonatomic, strong) NSNumber *singerCount;
+
 @end
 
 @implementation UserVC
@@ -43,6 +45,8 @@
     [self.navBar.layer insertSublayer:gradient atIndex:0];
     
     [self.navBar showRightBtn];
+    self.navBar.leftBtn.accessibilityLabel = @"编辑个人信息";
+    self.navBar.rightBtn.accessibilityLabel = @"搜索";
     self.navBar.rightBtnClick = ^{
         SearchVC *search = [[SearchVC alloc] init];
         search.modalPresentationStyle = UIModalPresentationPageSheet;
@@ -64,7 +68,7 @@
 
 - (void)musicListUpdate {
     [self loadHeader];
-    [self loadList];
+    [self updateSingers];
 }
 
 - (void)backBtnClick:(UIButton *)btn {
@@ -98,10 +102,11 @@
     [self.contentView addSubview:_functionList];
     
     [self loadHeader];
-    [self loadList];
+    [self updateSingers];
     [self loadCustomList];
-    self.didSetCloseTime = NO;
     [self loadFunctionList];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(loadFunctionList) name:@"SleepTimerEnded" object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(loadList) name:@"LikeListUpdate" object:nil];
 }
 
 - (void)loadHeader {
@@ -132,12 +137,26 @@
     [_header addSubview:desc];
 }
 
+- (void)updateSingers {
+    [self loadList];
+    NSUInteger generation = ++_singerGeneration;
+    kWeakself;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSUInteger count = MusicManager.singerGroups.count;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (weakSelf.singerGeneration != generation) return;
+            weakSelf.singerCount = @(count);
+            [weakSelf loadList];
+        });
+    });
+}
+
 - (void)loadList {
     [_list.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
 
     NSInteger likeCount = [MusicManager getLikeMusicIds].count;
-    NSInteger singerCount = [MusicManager getLAllSingers].count;
-    NSArray *arr = @[@{@"title":@"收藏", @"desc":StrFormat(@"%ld首", likeCount), @"icon":@"tab_music_like"}, @{@"title":@"歌手", @"desc":StrFormat(@"%ld人", singerCount), @"icon":@"ic_singer_list"}];
+    NSString *singerCount = self.singerCount != nil ? StrFormat(@"%@人", self.singerCount) : @"…";
+    NSArray *arr = @[@{@"title":@"收藏", @"desc":StrFormat(@"%ld首", likeCount), @"icon":@"tab_music_like"}, @{@"title":@"歌手", @"desc":singerCount, @"icon":@"ic_singer_list"}];
     for (int i = 0; i < arr.count; i++) {
         NSDictionary *dic = arr[i];
         ListView *btn = [[ListView alloc] initWithFrame:CGRectMake(0, 60*i, _list.width, 60) dic:dic];
@@ -179,6 +198,7 @@
     }
     UIButton *addBtn = [UIButton buttonWithType:UIButtonTypeCustom];
     addBtn.frame = CGRectMake(_customList.width/2 - 20, infos.count * 60 + 10, 40, 40);
+    addBtn.accessibilityLabel = @"新建歌单";
     [addBtn setBackgroundImage:ImageWithName(@"ic_add_list") forState:UIControlStateNormal];
     [addBtn addTarget:self action:@selector(addBtnClick) forControlEvents:UIControlEventTouchUpInside];
     [_customList addSubview:addBtn];
@@ -189,11 +209,11 @@
 
 - (void)loadFunctionList {
     [_functionList.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
-    NSArray *arr = @[@{@"title":@"定时关闭", @"desc":self.didSetCloseTime ? @"已开启" : @"未开启", @"icon":@"ic_timedown"}];
+    NSArray *arr = @[@{@"title":@"定时关闭", @"desc":PlayVC.sleepDeadline ? @"已开启" : @"未开启", @"icon":@"ic_timedown"}];
     for (int i = 0; i < arr.count; i++) {
         NSDictionary *dic = arr[i];
         ListView *btn = [[ListView alloc] initWithFrame:CGRectMake(0, 60*i, _list.width, 60) dic:dic];
-        [btn.right setTitleColor:self.didSetCloseTime ? MainColor : TextGrayColor forState:UIControlStateNormal];
+        [btn.right setTitleColor:PlayVC.sleepDeadline ? MainColor : TextGrayColor forState:UIControlStateNormal];
         btn.tag = i;
         [btn addTarget:self action:@selector(timeAction:) forControlEvents:UIControlEventTouchUpInside];
         [_functionList addSubview:btn];
@@ -206,11 +226,6 @@
 }
 
 - (void)addBtnClick {
-//25年01月22 (保证手机内存充足的情况下)
-//    [FileManager copyZipToSanbox:@"music"];//第1步
-//    [FileManager copyZipToSanbox:@"lrc"];//第2步
-    [FileManager copyZipToSanbox:@"Archive"];//第3步
-//    return;
     EditSongListAlert *alert = [[EditSongListAlert alloc] initWithName:@""];
     [alert show];
 }
@@ -219,6 +234,7 @@
     if (gesture.state == UIGestureRecognizerStateBegan) {
         UIView *view = gesture.view;
         NSArray *songList = [MusicManager getSongListNames];
+        if ((NSUInteger)view.tag >= songList.count) return;
         NSString *name = songList[view.tag];
         UIAlertController *alertVC = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
         UIAlertAction *cancel = [UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
@@ -263,22 +279,16 @@
 
 - (void)customListAction:(UIButton *)btn {
     NSArray *songList = [MusicManager getSongListNames];
+    if ((NSUInteger)btn.tag >= songList.count) return;
     NSString *name = songList[btn.tag];
     [VC showViewControllerWithName:CustomListPage param:@{@"name":NotNull(name)}];
 }
 
 - (void)timeAction:(UIButton *)btn {
-    NSString *time;
-    if (self.didSetCloseTime) {
-        NSInteger closeTime = [CacheManager intValueForKey:@"CloseTime"];
-        NSInteger restTime = closeTime - [[NSDate date] timeIntervalSince1970];
-        NSString *hour = StrFormat(@"%ld", restTime/3600);
-        NSString *minute = StrFormat(@"%02ld", (restTime/60)%60);
-        if ([hour isEqualToString:@"00"] || [hour isEqualToString:@"0"]) {
-            time =  StrFormat(@"%@分钟后停止播放", minute);
-        }else {
-            time = StrFormat(@"%@小时%@分钟后停止播放", hour, minute);
-        }
+    NSString *time = nil;
+    if (PlayVC.sleepDeadline) {
+        double remaining = PlayVC.sleepDeadline.timeIntervalSinceNow;
+        time = remaining > 0 ? [NSString stringWithFormat:@"还剩 %.0f 分钟", ceil(remaining / 60)] : @"将在本曲结束后停止播放";
     }
     UIAlertController *alertVC = [UIAlertController alertControllerWithTitle:time ?: @"定时停止播放" message:@"计时结束后将播放完最后一曲" preferredStyle:UIAlertControllerStyleActionSheet];
     UIAlertAction *cancel = [UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
@@ -300,10 +310,9 @@
         [self closeAfterTime:180];
     }];
     UIAlertAction *close = [UIAlertAction actionWithTitle:@"关闭计时" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        App.willStop = NO;
-        [Tools showToast:@"已经关闭播放倒计时" time:1.5];
-        self.didSetCloseTime = NO;
+        PlayVC.sleepDeadline = nil;
         [self loadFunctionList];
+        [Tools showToast:@"已关闭计时"];
     }];
     [alertVC addAction:cancel];
     [alertVC addAction:ten];
@@ -316,16 +325,9 @@
 }
 
 - (void)closeAfterTime:(NSInteger)mins {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(mins*60.0*NSEC_PER_SEC)), dispatch_get_main_queue(),^{
-        App.willStop = YES;
-        [Tools showToast:@"当前歌曲播放结束后将停止播放" time:2];
-        self.didSetCloseTime = NO;
-        [self loadFunctionList];
-    });
-    NSInteger closeTime = [[NSDate date] timeIntervalSince1970] + mins*60;
-    [CacheManager setInt:closeTime forKey:@"CloseTime"];
-    self.didSetCloseTime = YES;
+    PlayVC.sleepDeadline = [NSDate dateWithTimeIntervalSinceNow:mins * 60];
     [self loadFunctionList];
+    [Tools showToast:[NSString stringWithFormat:@"%ld 分钟后播完当前歌曲即停止", (long)mins]];
 }
 
 - (void)dealloc {

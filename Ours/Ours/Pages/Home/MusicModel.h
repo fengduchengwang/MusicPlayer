@@ -8,7 +8,7 @@
 
 #import <Foundation/Foundation.h>
 
-@interface MusicModel : NSObject <NSCoding>
+@interface MusicModel : NSObject <NSSecureCoding, NSCopying>
 /**
  *  歌曲名字
  */

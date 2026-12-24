@@ -13,7 +13,8 @@
 @property (nonatomic, copy) NSArray *singerList;
 @property (nonatomic, strong) NSMutableDictionary *sortedSingers;
 @property (nonatomic, strong) NSMutableArray *indexList;
-@property (nonatomic, strong) NSMutableDictionary *musicCount;
+@property (nonatomic, copy) NSDictionary<NSString *, NSArray *> *groups;
+@property (nonatomic, assign) NSUInteger generation;
 @end
 
 @implementation SingerListVC
@@ -25,22 +26,26 @@
     self.indexList = [NSMutableArray array];
     
     self.contentView.scrollEnabled = NO;
-    self.singerList = [[MusicManager getLAllSingers] sortedArrayUsingComparator:^NSComparisonResult(NSString *str1, NSString *str2) {
-        return [NotNull(str1) localizedCompare:NotNull(str2)];
-    }];
-    [self sortData];
-    [self loadSingerMusicCount];
     [self.contentView addSubview:self.tableView];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshSingers) name:@"MusicListUpdate" object:nil];
+    [self refreshSingers];
 }
 
-- (void)loadSingerMusicCount {
-    self.musicCount = [NSMutableDictionary dictionary];
-    NSArray *musics = [MusicManager getAllMusics];
-    for (MusicModel *music in musics) {
-        NSInteger count = [self.musicCount[music.singer] integerValue];
-        count ++;
-        self.musicCount[music.singer] = @(count);
-    }
+- (void)refreshSingers {
+    NSUInteger generation = ++_generation;
+    kWeakself;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSDictionary *groups = MusicManager.singerGroups;
+        NSArray *names = [groups.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (weakSelf.generation != generation) return;
+            weakSelf.groups = groups;
+            weakSelf.singerList = names;
+            [weakSelf sortData];
+            [Tools setEmptyMessage:names.count ? nil : @"暂无歌手" table:weakSelf.tableView];
+            [weakSelf.tableView reloadData];
+        });
+    });
 }
 
 - (UITableView *)tableView {
@@ -63,7 +68,7 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     NSMutableArray *arr = self.sortedSingers[self.indexList[indexPath.section]];
     NSString *singer = arr[indexPath.row];
-    NSArray *musicIds = [MusicManager getSingerMusics:singer];
+    NSArray *musicIds = self.groups[singer];
     [VC showViewControllerWithName:SingerMusicListPage param:@{@"musicList":musicIds, @"name":NotNull(singer)}];
 }
 
@@ -102,7 +107,7 @@
     SingerListCell *cell = [SingerListCell singerCellWithTableView:tableView cellId:@"SingerList"];
     NSMutableArray *arr = self.sortedSingers[self.indexList[indexPath.section]];
     NSString *singer = arr[indexPath.row];
-    NSInteger count = [self.musicCount[singer] integerValue];
+    NSInteger count = self.groups[singer].count;
     [cell loadMusic:singer count:count];
     return cell;
 }
@@ -122,19 +127,12 @@
     for (NSString *name in self.singerList) {
         [self firstCharactor:name];
     }
-    for (NSString *key in self.sortedSingers.allKeys) {
-        NSMutableArray *contacts = self.sortedSingers[key];
-        NSArray *sortArray = [contacts sortedArrayUsingComparator:^NSComparisonResult(NSString *str1, NSString *str2) {
-            return [NotNull(str1) localizedCompare:NotNull(str2)];
-        }];
-        self.sortedSingers[key] = sortArray;
-    }
     NSArray *sortIndexArray = [self.indexList sortedArrayUsingComparator:^NSComparisonResult(NSString *string1, NSString *string2){
         return [string1 localizedCompare:string2];
     }];
     self.indexList = [NSMutableArray arrayWithArray:sortIndexArray];
     if ([self.indexList containsObject:@"#"]) {
-        [self.indexList removeObjectAtIndex:0];
+        [self.indexList removeObject:@"#"];
         [self.indexList addObject:@"#"];
     }
 }
@@ -144,13 +142,13 @@
         [self insertIndex:@"#" model:name];
         return;
     }
-    NSString *firstString = [name substringToIndex:1];
+    NSString *firstString = [name substringWithRange:[name rangeOfComposedCharacterSequenceAtIndex:0]];
     if ([Tools isLetters:firstString] || [Tools isChineseCharacter:firstString]) {
         NSMutableString *str = [NSMutableString stringWithString:firstString];
         CFStringTransform((CFMutableStringRef) str, NULL, kCFStringTransformMandarinLatin, NO);
         CFStringTransform((CFMutableStringRef)str, NULL, kCFStringTransformStripDiacritics, NO);
         NSString *pinYin = [str capitalizedString];
-        [self insertIndex:[pinYin substringToIndex:1] model:name];
+        [self insertIndex:pinYin.length ? [pinYin substringToIndex:1] : @"#" model:name];
     }else {
         [self insertIndex:@"#" model:name];
     }

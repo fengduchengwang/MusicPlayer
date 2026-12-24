@@ -1,210 +1,79 @@
-//
-//  FileManager.m
-//  Ours
-//
-//  Created by hao on 2023/4/21.
-//
-
 #import "FileManager.h"
+#import <SSZipArchive/SSZipArchive.h>
 
 @implementation FileManager
 
 + (void)copyMusicZipToSanbox:(NSString *)path {
-    NSString *toPath =  [NSString stringWithFormat:@"%@/Documents/music.zip",NSHomeDirectory()];
-    BOOL success = NO;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:toPath]) {
-        success = [[NSFileManager defaultManager] copyItemAtPath:path toPath:toPath error:NULL];
-    }
-    if (success) {
-        [Tools showToast:@"copy music success!"];
-        [self unzipMusicfile];
-    }else {
-        [Tools showToast:@"copy music faild!"];
-    }
+    [self extract:path music:YES];
 }
 
 + (void)copyLrcZipToSanbox:(NSString *)path {
-    NSString *toPath =  [NSString stringWithFormat:@"%@/Documents/lrc.zip",NSHomeDirectory()];
-    BOOL success = NO;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:toPath]) {
-        success = [[NSFileManager defaultManager] copyItemAtPath:path toPath:toPath error:NULL];
-    }
-    if (success) {
-        [Tools showToast:@"copy lrc success!"];
-        [self unzipLrcfile];
-    }else {
-        [Tools showToast:@"copy lrc faild!"];
-    }
+    [self extract:path music:NO];
 }
 
-+ (void)unzipMusicfile {
-    NSString *path =  [NSString stringWithFormat:@"%@/Documents/music.zip",NSHomeDirectory()];
-    NSString *toPath =  [NSString stringWithFormat:@"%@/Documents",NSHomeDirectory()];
-    ZipArchive *zip = [[ZipArchive alloc] init];
-    [zip UnzipOpenFile:path];
-    BOOL result = [zip UnzipFileTo:toPath overWrite:YES];
-    [zip UnzipCloseFile];
-    if (result) {
-        [Tools showToast:@"unzip success!"];
-        [self deleteMusicZipfile];
-    }else {
-       [Tools showToast:@"unzip faild!"];
-    }
-}
-
-+ (void)unzipLrcfile {
-    NSString *path =  [NSString stringWithFormat:@"%@/Documents/lrc.zip",NSHomeDirectory()];
-    NSString *toPath =  [NSString stringWithFormat:@"%@/Documents",NSHomeDirectory()];
-    ZipArchive *kqZipArchive = [[ZipArchive alloc] init];
-    [kqZipArchive UnzipOpenFile:path];
-    BOOL result = [kqZipArchive UnzipFileTo:toPath overWrite:YES];
-    [kqZipArchive UnzipCloseFile];
-    if (result) {
-        [Tools showToast:@"unzip success!"];
-        [self deleteLrcZipfile];
-    }else {
-       [Tools showToast:@"unzip faild!"];
-    }
-}
-
-+ (void)deleteMusicZipfile {
-    NSString *path = [NSString stringWithFormat:@"%@/Documents/tmpmusic.zip",NSHomeDirectory()];
-    BOOL success = [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
-    if (success) {
-        [Tools showToast:@"delete success!"];
-    }else {
-        [Tools showToast:@"delete failed!"];
-    }
-    NSString *pathTmp = [NSString stringWithFormat:@"%@/Documents/__MACOSX",NSHomeDirectory()];
-    BOOL successTmp = [[NSFileManager defaultManager] removeItemAtPath:pathTmp error:nil];
-    if (successTmp) {
-        [Tools showToast:@"delete tmp success!"];
-    }else {
-        [Tools showToast:@"delete tmp failed!"];
-    }
-    [self addMusic];
-}
-
-+ (void)deleteLrcZipfile {
-    NSString *path = [NSString stringWithFormat:@"%@/Documents/lrc.zip",NSHomeDirectory()];
-    BOOL success = [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
-    if (success) {
-        [Tools showToast:@"delete success!"];
-    }else {
-        [Tools showToast:@"delete failed!"];
-    }
-    NSString *pathTmp = [NSString stringWithFormat:@"%@/Documents/__MACOSX",NSHomeDirectory()];
-    BOOL successTmp = [[NSFileManager defaultManager] removeItemAtPath:pathTmp error:nil];
-    if (successTmp) {
-        [Tools showToast:@"delete tmp success!"];
-    }else {
-        [Tools showToast:@"delete tmp failed!"];
-    }
-}
-
-+ (void)addMusic {
-    NSString *path = [NSString stringWithFormat:@"%@/Documents/tmpmusic",NSHomeDirectory()];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSDirectoryEnumerator *dirEnum = [fm enumeratorAtPath:path];
-    NSString *fileName;
-    while (fileName = [dirEnum nextObject]) {
-        NSMutableDictionary *info = [NSMutableDictionary dictionary];
-        if ([fileName hasSuffix:@".mp3"]) {
-            info[@"path"] = [path stringByAppendingPathComponent:fileName];
-            fileName = [fileName substringToIndex:fileName.length - 4];
-            info[@"name"] = NotNull(fileName);
-        }
-        [MusicManager importMusic:info];
-    }
-}
-
-+ (void)configMusicLrc {
-    NSString *path = [NSString stringWithFormat:@"%@/Documents/tmpmusic",NSHomeDirectory()];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSDirectoryEnumerator *dirEnum = [fm enumeratorAtPath:path];
-    NSString *fileName;
-    while (fileName = [dirEnum nextObject]) {
-        if ([fileName hasSuffix:@".mp3"]) {
-            NSMutableDictionary *info = [NSMutableDictionary dictionary];
-            info[@"path"] = [path stringByAppendingPathComponent:fileName];
-            fileName = [fileName substringToIndex:fileName.length - 4];
-            NSArray *array = [fileName componentsSeparatedByString:@" - "];
-            if (array.count == 0) {
-                info[@"name"] = @"歌名";
-                info[@"singer"] = @"歌手";
-                info[@"lrcname"] = @"";
-            }else if (array.count == 1) {
-                info[@"name"] = array[0];
-                info[@"singer"] = @"歌手";
-                info[@"lrcname"] = StrFormat(@"%@.lrc", array[0]);
-            }else if (array.count > 1) {
-                info[@"name"] = array[0];
-                info[@"singer"] = array[1];
-                info[@"lrcname"] = StrFormat(@"%@.lrc", fileName);
+// 每次解压到独立的临时目录，避免旧包、同名文件或其他类型的条目覆盖曲库。
++ (void)extract:(NSString *)path music:(BOOL)music {
+    if (!path.length) return;
+    [Tools showToast:music ? @"正在导入歌曲…" : @"正在导入歌词…"];
+    NSString *lyrics = App.lrcPath;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSFileManager *files = NSFileManager.defaultManager;
+        NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        NSNumber *size = [SSZipArchive payloadSizeForArchiveAtPath:path error:nil];
+        NSNumber *free = [files attributesOfFileSystemForPath:NSHomeDirectory() error:nil][NSFileSystemFreeSize];
+        BOOL hasSpace = free == nil || size.unsignedLongLongValue <= free.unsignedLongLongValue / 2;
+        BOOL ok = size != nil && hasSpace && [SSZipArchive unzipFileAtPath:path toDestination:folder
+           preserveAttributes:NO overwrite:NO nestedZipLevel:0 password:nil error:nil delegate:nil
+           progressHandler:nil completionHandler:nil];
+        NSMutableArray *tracks = [NSMutableArray array];
+        NSMutableDictionary *captions = [NSMutableDictionary dictionary];
+        if (ok) {
+            NSURL *root = [NSURL fileURLWithPath:folder isDirectory:YES];
+            NSString *prefix = [root.URLByResolvingSymlinksInPath.path stringByAppendingString:@"/"];
+            NSDirectoryEnumerator *entries = [files enumeratorAtURL:root includingPropertiesForKeys:@[NSURLIsRegularFileKey]
+                options:NSDirectoryEnumerationSkipsHiddenFiles errorHandler:nil];
+            for (NSURL *url in entries) {
+                if ([url.pathComponents containsObject:@"__MACOSX"]) { [entries skipDescendants]; continue; }
+                NSNumber *regular;
+                [url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil];
+                if (!regular.boolValue || ![url.URLByResolvingSymlinksInPath.path hasPrefix:prefix]) continue;
+                NSString *title = url.lastPathComponent.stringByDeletingPathExtension;
+                if (!title.length) continue;
+                NSString *lrc = [title stringByAppendingPathExtension:@"lrc"];
+                NSString *lrcPath = [lyrics stringByAppendingPathComponent:lrc];
+                if (music && [url.pathExtension.lowercaseString isEqualToString:@"mp3"]) {
+                    NSMutableDictionary *info = [@{@"name":title, @"path":url.path, @"readTags":@YES} mutableCopy];
+                    if ([files fileExistsAtPath:lrcPath]) info[@"lrcname"] = lrc;
+                    [tracks addObject:info];
+                } else if (!music && [url.pathExtension.lowercaseString isEqualToString:@"lrc"]) {
+                    if ([files copyItemAtPath:url.path toPath:lrcPath error:nil]) captions[title] = lrc;
+                }
             }
-            [MusicManager importMusic:info];
         }
-    }
+        void (^finish)(NSUInteger) = ^(NSUInteger count) {
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                [files removeItemAtPath:folder error:nil];
+            });
+            if (!ok) [Tools showToast:hasSpace ? @"无法解压，请检查压缩包" : @"剩余空间不足"];
+            else if (!count) [Tools showToast:music ? @"没有可导入的 MP3 文件" : @"没有新的 LRC 文件"];
+            else [Tools showToast:[NSString stringWithFormat:@"已导入 %lu %@", (unsigned long)count, music ? @"首歌曲" : @"份歌词"]];
+        };
+        if (captions.count) {
+            for (MusicModel *musicModel in MusicManager.getAllMusics) {
+                if (musicModel.lrcname.length && [files fileExistsAtPath:[lyrics stringByAppendingPathComponent:musicModel.lrcname]]) continue;
+                NSString *match = captions[musicModel.idStr] ?: captions[musicModel.name ?: @""] ?: captions[musicModel.filename.stringByDeletingPathExtension];
+                if (!match) continue;
+                MusicModel *updated = [musicModel copy];
+                updated.lrcname = match;
+                [CacheManager saveObject:updated forKey:updated.idStr];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (captions.count) [NSNotificationCenter.defaultCenter postNotificationName:@"LyricsUpdated" object:nil];
+            if (tracks.count) [MusicManager importFiles:tracks completion:finish];
+            else finish(captions.count);
+        });
+    });
 }
-
-
-
-
-//copyNewwwwwwwww 24年01月27
-
-+ (void)copyZipToSanbox:(NSString *)name {
-    NSString * path = [[NSBundle mainBundle] pathForResource:name ofType:@"zip"];
-    NSString *toPath =  [NSString stringWithFormat:@"%@/Documents/%@.zip",NSHomeDirectory(), name];
-    BOOL success = NO;
-    NSError *err;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:toPath]) {
-        success = [[NSFileManager defaultManager] copyItemAtPath:path toPath:toPath error:&err];
-    }
-    if (success) {
-//        [Tools showToast:@"copy lrc success!"];
-        NSLog(@"copy success!");
-        [self unzipfile:name];
-    }else {
-        [Tools showToast:@"copy lrc faild!"];
-    }
-}
-
-+ (void)unzipfile:(NSString *)name  {
-    NSString *path =  [NSString stringWithFormat:@"%@/Documents/%@.zip",NSHomeDirectory(), name];
-    NSString *toPath =  [NSString stringWithFormat:@"%@/Documents",NSHomeDirectory()];
-    ZipArchive *kqZipArchive = [[ZipArchive alloc] init];
-    [kqZipArchive UnzipOpenFile:path];
-    BOOL result = [kqZipArchive UnzipFileTo:toPath overWrite:YES];
-    [kqZipArchive UnzipCloseFile];
-    if (result) {
-//        [Tools showToast:@"unzip success!"];
-        NSLog(@"u success!");
-        [self deleteZipfile:name];
-    }else {
-       [Tools showToast:@"unzip faild!"];
-    }
-}
-
-+ (void)deleteZipfile:(NSString *)name {
-    NSString *path = [NSString stringWithFormat:@"%@/Documents/%@.zip",NSHomeDirectory(), name];
-    BOOL success = [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
-    if (success) {
-//        [Tools showToast:@"delete success!"];
-        NSLog(@"d success!");
-    }else {
-        NSLog(@"d failed!");
-//        [Tools showToast:@"delete failed!"];
-    }
-    NSString *pathTmp = [NSString stringWithFormat:@"%@/Documents/__MACOSX",NSHomeDirectory()];
-    BOOL successTmp = [[NSFileManager defaultManager] removeItemAtPath:pathTmp error:nil];
-    if (successTmp) {
-        NSLog(@"dt success!");
-//        [Tools showToast:@"delete tmp success!"];
-    }else {
-        NSLog(@"dt failed!");
-//        [Tools showToast:@"delete tmp failed!"];
-    }
-}
-
 
 @end

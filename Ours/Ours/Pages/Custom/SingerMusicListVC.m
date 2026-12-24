@@ -28,9 +28,23 @@
     gradient.endPoint = CGPointMake(0, 1);
     [self.navBar.layer insertSublayer:gradient atIndex:0];
     
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(musicChanged:) name:@"LikeListUpdate" object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(musicChanged:) name:@"MusicChanged" object:nil];
     
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refreshGroup) name:@"MusicListUpdate" object:nil];
     [self loadUI];
+}
+
+- (void)refreshGroup {
+    NSString *name = self.name;
+    kWeakself;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray *ids = [MusicManager getSingerMusics:name];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            weakSelf.musicList = ids;
+            [weakSelf.tableView reloadData];
+        });
+    });
 }
 
 - (void)musicChanged:(NSNotification *)noti {
@@ -59,6 +73,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    [Tools setEmptyMessage:self.musicList.count ? nil : @"暂无歌曲" table:tableView];
     return self.musicList.count;
 }
 
@@ -69,11 +84,11 @@
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    MusicModel *music = [MusicManager getMusicWithId:self.musicList[indexPath.row]];
-    PlayVC.musicIds = self.musicList;
-    PlayVC.playingMusic = music.idStr;
-    PlayVC.from = @"Singer";
-    [self.navigationController pushViewController:PlayVC animated:YES];
+    if (indexPath.row >= self.musicList.count || self.navigationController.transitionCoordinator ||
+        [self.navigationController.viewControllers containsObject:PlayVC]) return;
+    NSString *musicID = self.musicList[indexPath.row];
+    [PlayVC selectTrack:musicID queue:self.musicList source:@"Singer" name:self.name];
+    if ([PlayVC.playingMusic isEqualToString:musicID]) [self.navigationController pushViewController:PlayVC animated:YES];
 }
 
 - (void)dealloc {

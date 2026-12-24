@@ -20,6 +20,8 @@
 @property (nonatomic, strong) UIButton *calcelBtn;
 @property (nonatomic, strong) UITextField *textView;
 @property (nonatomic, assign) BOOL isKuwo;
+@property (nonatomic, assign) NSUInteger queryGeneration;
+@property (nonatomic, copy) NSString *emptyMessage;
 @end
 
 @implementation SearchVC
@@ -28,6 +30,7 @@
     [super loadView];
     NSString *source = [CacheManager objectForKey:DownloadSource];
     _isKuwo = [source isEqualToString:Kuwo];
+    self.emptyMessage = @"输入歌曲名或歌手名开始搜索";
     [self loadUI];
 }
 
@@ -43,8 +46,13 @@
     [_textView becomeFirstResponder];
 }
 
-- (void)viewDidLoad {
-    [super viewDidLoad];
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    self.contentView.frame = self.view.bounds;
+    self.contentView.contentSize = self.contentView.bounds.size;
+    CGFloat bottom = MIN(self.view.bounds.size.height, CGRectGetMinY(self.view.keyboardLayoutGuide.layoutFrame));
+    CGFloat top = self.searchView.bottom + 8;
+    self.tableView.frame = CGRectMake(0, top, self.view.bounds.size.width, MAX(0, bottom - top));
 }
 
 - (UITableView *)tableView {
@@ -77,11 +85,13 @@
         _textView.returnKeyType = UIReturnKeySearch;
         _textView.inputAccessoryView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, 0)];
         _textView.delegate = self;
-        _textView.placeholder = @"搜索";
+        [_textView addTarget:self action:@selector(textChanged:) forControlEvents:UIControlEventEditingChanged];
+        searchIcon.accessibilityLabel = @"切换搜索来源";
+        _textView.placeholder = self.isKuwo ? @"搜索酷我" : @"搜索网易云";
         _textView.font = FONT(15);
         _textView.textColor = TextBlackColor;
         _textView.textAlignment = NSTextAlignmentLeft;
-        _textView.clearButtonMode = UITextFieldViewModeNever;
+        _textView.clearButtonMode = UITextFieldViewModeWhileEditing;
         [_searchView addSubview:_textView];
         
         _calcelBtn = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -108,42 +118,42 @@
         [CacheManager saveObject:Wyy forKey:DownloadSource];
         [Tools showToast:StrFormat(@"已切换为：%@", Wyy)];
         self.isKuwo = NO;
-        self.textView.text = @"";
-        self.playList = @[];
-        [self.tableView reloadData];
+        self.textView.placeholder = self.isKuwo ? @"搜索酷我" : @"搜索网易云";
+        [self textChanged:self.textView];
     }];
     UIAlertAction *kuwo = [UIAlertAction actionWithTitle:Kuwo style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
         [CacheManager saveObject:Kuwo forKey:DownloadSource];
         [Tools showToast:StrFormat(@"已切换为：%@", Kuwo)];
         self.isKuwo = YES;
-        self.textView.text = @"";
-        self.playList = @[];
-        [self.tableView reloadData];
+        self.textView.placeholder = self.isKuwo ? @"搜索酷我" : @"搜索网易云";
+        [self textChanged:self.textView];
     }];
     
     [alertVC addAction:cancel];
     [alertVC addAction:wyy];
     [alertVC addAction:kuwo];
-    [self presentViewController:alertVC animated:YES completion:nil];
+    [VC presentViewController:alertVC animated:YES completion:nil];
 }
 
 - (void)calcelBtnClick {
+    self.queryGeneration++;
     [self.view endEditing:YES];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
-- (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string {
-   NSString *newString = [textField.text stringByReplacingCharactersInRange:range withString:string];
-    if (newString.length > 100) {
-        textField.text = [newString substringToIndex:100];
-        return NO;
-    }
-    if (_isKuwo) {
-        [self dogSearch:newString];
-    }else {
-        [self search:newString];
-    }
-    return YES;
+- (void)textChanged:(UITextField *)field {
+    NSUInteger generation = ++self.queryGeneration;
+    if (field.markedTextRange) return;
+    NSString *query = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    self.playList = @[];
+    self.emptyMessage = query.length ? @"正在搜索…" : @"输入歌曲名或歌手名开始搜索";
+    [self.tableView reloadData];
+    if (!query.length) return;
+    kWeakself;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (weakSelf.queryGeneration != generation || !weakSelf.view.window) return;
+        [weakSelf search:query];
+    });
 }
 
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
@@ -156,33 +166,26 @@
 }
 
 - (void)search:(NSString *)string {
-    if (string.length == 0) {
-        self.playList = @[];
-        [self.tableView reloadData];
-        return;
-    }
-    NSString *path = StrFormat(@"http://music.163.com/api/search/get/web?csrf_token=hlpretag=&hlposttag=&s=%@&type=1&offset=0&total=true&limit=20", string);
+    NSUInteger generation = self.queryGeneration;
     kWeakself;
-    [Network searchPath:path params:nil success:^(ResponseModel *responseDataModel) {
-        weakSelf.playList = responseDataModel.dataArr;
+    HttpSuccessBlock success = ^(ResponseModel *response) {
+        if (weakSelf.queryGeneration != generation) return;
+        weakSelf.playList = response.dataArr;
+        weakSelf.emptyMessage = @"没有找到匹配的歌曲";
         [weakSelf.tableView reloadData];
-    } failure:^(NSError *error) {
-    }];
-}
-
-- (void)dogSearch:(NSString *)string {
-    if (string.length == 0) {
-        self.playList = @[];
-        [self.tableView reloadData];
-        return;
+    };
+    HttpFailureBlock failure = ^(NSError *error) {
+        if (weakSelf.queryGeneration != generation) return;
+        weakSelf.emptyMessage = @"搜索失败，请检查网络后重试";
+        [weakSelf.tableView reloadData];
+    };
+    if (self.isKuwo) {
+        [Network dogSearchPath:@"http://search.kuwo.cn/r.s?ft=music&rformat=json&encoding=utf8&rn=8&callback=song&vipver=MUSIC_8.0.3.1"
+                        params:@{@"SONGNAME":string} success:success failure:failure];
+    } else {
+        [Network searchPath:@"http://music.163.com/api/search/get/web?type=1&offset=0&total=true&limit=20"
+                     params:@{@"s":string} success:success failure:failure];
     }
-    NSString *path = StrFormat(@"http://search.kuwo.cn/r.s?SONGNAME=%@&ft=music&rformat=json&encoding=utf8&rn=8&callback=song&vipver=MUSIC_8.0.3.1", string);
-    kWeakself;
-    [Network dogSearchPath:path params:nil success:^(ResponseModel *responseDataModel) {
-        weakSelf.playList = responseDataModel.dataArr;
-        [weakSelf.tableView reloadData];
-    } failure:^(NSError *error) {
-    }];
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -190,6 +193,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    [Tools setEmptyMessage:self.playList.count ? nil : self.emptyMessage table:tableView];
     return self.playList.count;
 }
 
@@ -204,6 +208,7 @@
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row >= self.playList.count) return;
     NSDictionary *dic = self.playList[indexPath.row];
     if (_isKuwo) {
         [self findDownloadUrl:dic];
@@ -216,7 +221,7 @@
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
     info[@"name"] = NotNull(dic[@"name"]);
     NSArray *artists = dic[@"artists"];
-    if (artists.count > 0) {
+    if ([artists isKindOfClass:NSArray.class] && [artists.firstObject isKindOfClass:NSDictionary.class]) {
         NSDictionary *artDic = artists[0];
         info[@"singer"] = NotNull(artDic[@"name"]);
     }
@@ -229,7 +234,7 @@
         [Tools hideHud];
         [Tools showToast:@"该歌曲不支持下载"];
     } progress:^(CGFloat progress) {
-        NSLog(@"success%lf", progress);
+
     }];
 }
 
@@ -247,11 +252,13 @@
         dicInfo[@"url"] = responseDataModel.dataStr;
         [weakSelf dogDownloadMusic:[dicInfo copy]];
     } failure:^(NSError *error) {
+        [Tools showToast:@"请求失败，请稍后重试"];
     }];
 }
 
 - (void)dogDownloadMusic:(NSDictionary *)dic {
     NSString *path = dic[@"url"];
+    if (![path isKindOfClass:NSString.class] || ![NSURL URLWithString:path].host.length) { [Tools showToast:@"链接不可用"]; return; }
     [Tools showHud:@"正在下载..."];
     [Network downloadWithPath:path success:^(ResponseModel *responseDataModel) {
         [Tools hideHud];
@@ -260,7 +267,7 @@
         [Tools hideHud];
         [Tools showToast:@"该歌曲不支持下载"];
     } progress:^(CGFloat progress) {
-        NSLog(@"success%lf", progress);
+
     }];
 }
 

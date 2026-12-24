@@ -12,6 +12,7 @@
 @property (nonatomic, strong) UIImageView *singer;
 @property (nonatomic, strong) UIImageView *sticks;
 @property (nonatomic, assign) CGPoint startPoint;
+@property (nonatomic, copy) NSString *representedID;
 @end
 
 @implementation SuspendView
@@ -26,45 +27,27 @@
 }
 
 - (void)setPlaySinger:(NSString *)musicId {
-    MusicModel *music = [MusicManager getMusicWithId:musicId];
-    NSURL *url = [NSURL fileURLWithPath:StrFormat(@"%@%@", App.musicPath, music.filename)];
-    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
-    NSArray * formatArray =  [asset availableMetadataFormats];
-    NSString *format = formatArray.firstObject;
-    NSArray *metaDataArray = [asset metadataForFormat:format];
-    for (AVMutableMetadataItem *item in metaDataArray) {
-        if ([item.commonKey isEqualToString:@"artwork"]) {//封面
-            self.singer.image = [UIImage imageWithData:(NSData *)item.value];
-            return;
-        }
-    }
-    NSString *imageId = StrFormat(@"SingerName%@", music.singer);
-    UIImage *image = [CacheManager objectForKey:imageId];
-    if (image) {
-        self.singer.image = image;
-        return;
-    }
-    NSString *path = StrFormat(@"http://music.163.com/api/search/get/web?s=%@&type=100", NotNull(music.singer));
+    self.representedID = musicId;
+    self.hidden = !musicId.length;
+    self.singer.image = nil;
+    if (!musicId.length) return;
+    self.isAccessibilityElement = YES;
+    self.accessibilityLabel = @"打开播放器";
+    self.accessibilityTraits = UIAccessibilityTraitButton;
     kWeakself;
-    [Network getWithPath:path params:nil success:^(ResponseModel *responseDataModel) {
-        NSArray *arr = responseDataModel.dataDic[@"result"][@"artists"];
-        if (arr > 0) {
-            NSString *urlString = arr[0][@"picUrl"];
-            if ([Tools isBlankString:urlString]) {
-                return;
-            }
-            [weakSelf.singer sd_setImageWithURL:[NSURL URLWithString:urlString] completed:^(UIImage * _Nullable image, NSError * _Nullable error, SDImageCacheType cacheType, NSURL * _Nullable imageURL) {
-                UIImage *saveImage = [UIImage imageWithData:UIImageJPEGRepresentation(image, 0.1)];
-                [CacheManager saveObject:saveImage forKey:imageId];
-            }];
-            
-        }
-    } failure:^(NSError *error) {
+    [MusicManager loadCoverForID:musicId completion:^(UIImage *image) {
+        if ([weakSelf.representedID isEqualToString:musicId]) weakSelf.singer.image = image;
     }];
 }
 
+- (BOOL)accessibilityActivate {
+    [self suspendTap];
+    return YES;
+}
+
 - (void)setPlayStatus:(BOOL)isPlaying {
-    if (isPlaying) {
+    [_suspendImage.layer removeAnimationForKey:@"recordRotation"];
+    if (isPlaying && !UIAccessibilityIsReduceMotionEnabled()) {
         _sticks.transform = CGAffineTransformMakeRotation(M_PI/8);
         CABasicAnimation *animation =  [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
         //默认是顺时针效果，若将fromValue和toValue的值互换，则为逆时针效果
@@ -74,7 +57,7 @@
         animation.autoreverses = NO;
         animation.fillMode = kCAFillModeForwards;
         animation.repeatCount = MAXFLOAT;
-        [_suspendImage.layer addAnimation:animation forKey:nil];
+        [_suspendImage.layer addAnimation:animation forKey:@"recordRotation"];
     }else {
         _sticks.transform = CGAffineTransformMakeRotation(0);
     }

@@ -201,7 +201,7 @@ SINGLETON_M(VCManager)
     }
     
     [targetViewController.paramDic enumerateKeysAndObjectsUsingBlock:^(id key, id obj, BOOL *stop) {
-        if (![key isKindOfClass:[NSString class]]) {
+        if (![key isKindOfClass:[NSString class]] || ![key length]) {
             return;
         }
         
@@ -269,7 +269,17 @@ SINGLETON_M(VCManager)
 }
 
 - (void)presentViewController:(UIViewController *)viewControllerToPresent animated: (BOOL)flag completion:(ReturnNoneBlock)completion {
-    [self.topViewController presentViewController:viewControllerToPresent animated:YES completion:completion];
+    UIViewController *presenter = self.topViewController;
+    while (presenter.presentedViewController && !presenter.presentedViewController.isBeingDismissed) {
+        presenter = presenter.presentedViewController;
+    }
+    UIPopoverPresentationController *popover = viewControllerToPresent.popoverPresentationController;
+    if (popover && !popover.sourceView && !popover.barButtonItem) {
+        popover.sourceView = presenter.view;
+        popover.sourceRect = CGRectMake(CGRectGetMidX(presenter.view.bounds), CGRectGetMidY(presenter.view.bounds), 1, 1);
+        popover.permittedArrowDirections = 0;
+    }
+    [presenter presentViewController:viewControllerToPresent animated:flag completion:completion];
 }
 
 @end

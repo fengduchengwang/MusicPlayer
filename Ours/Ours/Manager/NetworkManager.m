@@ -14,7 +14,6 @@
 @interface NetworkManager()
 
 @property (nonatomic, strong) AFHTTPSessionManager *manager;
-@property (nonatomic, strong) AFHTTPSessionManager *musicManager;
 @property (nonatomic, strong) AFHTTPSessionManager *cloudManager;
 @property (nonatomic, strong) AFHTTPSessionManager *dogManager;
 @end
@@ -34,21 +33,11 @@ SINGLETON_M(NetworkManager)
         [self loadBaseHeader];
         [self loadAuthHeader];
         [self resetNetworkType];
-        [self musicConfig];
+        [self updateNetWorkStatus];
         [self cloudConfig];
         [self dogConfig];
     }
     return self;
-}
-
-- (void)musicConfig {
-    _musicManager = [[AFHTTPSessionManager alloc] initWithBaseURL:nil sessionConfiguration:[NSURLSessionConfiguration defaultSessionConfiguration]];
-    _musicManager.requestSerializer = [AFJSONRequestSerializer serializer];
-    _musicManager.requestSerializer.timeoutInterval = 10;
-    _musicManager.responseSerializer.acceptableContentTypes = [NSSet setWithObjects:@"application/json", @"text/plain", @"text/json", @"text/javascript", @"text/html", @"application/x-javascript", nil];
-    _musicManager.responseSerializer = [AFHTTPResponseSerializer serializer];
-    _musicManager.securityPolicy = [AFSecurityPolicy defaultPolicy];
-    [_musicManager.requestSerializer setValue:@"https://y.qq.com/portal/player.html" forHTTPHeaderField:@"Referer"];//ip
 }
 
 - (void)cloudConfig {
@@ -70,7 +59,6 @@ SINGLETON_M(NetworkManager)
     _dogManager.responseSerializer = [AFHTTPResponseSerializer serializer];
     _dogManager.securityPolicy = [AFSecurityPolicy defaultPolicy];
 //    [_dogManager.requestSerializer setValue:@"http://music.163.com" forHTTPHeaderField:@"Referer"];//ip
-    [_dogManager.requestSerializer setValue:@"search.kuwo.cn" forHTTPHeaderField:@"Host"];//ip
 }
 
 - (void)resetNetworkType {
@@ -96,6 +84,30 @@ SINGLETON_M(NetworkManager)
     [_manager.requestSerializer setValue:NotNull(App.device.ip) forHTTPHeaderField:@"ipAddr"];//ip
 }
 
+// 同时兼容普通 JSON 和带回调名的响应，不依赖固定前后缀长度。
++ (NSDictionary *)responseDictionary:(NSData *)data {
+    if (![data isKindOfClass:NSData.class] || !data.length) return nil;
+    NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!text.length) return nil;
+    NSRange start = [text rangeOfString:@"{"];
+    NSRange end = [text rangeOfString:@"}" options:NSBackwardsSearch];
+    if (start.location == NSNotFound || end.location == NSNotFound || start.location >= end.location) return nil;
+    NSString *json = [text substringWithRange:NSMakeRange(start.location, NSMaxRange(end) - start.location)];
+    NSDictionary *dictionary = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if (!dictionary && [json containsString:@"'"]) {
+        dictionary = [Tools dictionaryWithJsonString:[json stringByReplacingOccurrencesOfString:@"'" withString:@"\""]];
+    }
+    return [dictionary isKindOfClass:NSDictionary.class] ? dictionary : nil;
+}
+
++ (NSMutableArray *)dictionaryRows:(id)value {
+    NSMutableArray *rows = [NSMutableArray array];
+    if ([value isKindOfClass:NSArray.class]) {
+        for (id row in value) if ([row isKindOfClass:NSDictionary.class]) [rows addObject:row];
+    }
+    return rows;
+}
+
 - (void)searchPath:(NSString *)path
              params:(NSDictionary *)params
             success:(HttpSuccessBlock)success
@@ -104,11 +116,15 @@ SINGLETON_M(NetworkManager)
     NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
     [_cloudManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
         
-        NSString *str = [[NSString alloc] initWithData:responseObject encoding:NSUTF8StringEncoding];
-        NSDictionary *dic = [Tools dictionaryWithJsonString:str];
-        NSArray *arr = dic[@"result"][@"songs"];
+        NSDictionary *dic = [NetworkManager responseDictionary:responseObject];
+        if (!dic) {
+            if (failure) failure([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+            return;
+        }
+        id result = dic[@"result"];
+        id arr = [result isKindOfClass:NSDictionary.class] ? result[@"songs"] : nil;
         ResponseModel *model = [[ResponseModel alloc] init];
-        model.dataArr = [NSMutableArray arrayWithArray:arr];
+        model.dataArr = [NetworkManager dictionaryRows:arr];
         success(model);
     } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
         failure(error);
@@ -122,14 +138,14 @@ SINGLETON_M(NetworkManager)
     NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
     [_dogManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
         
-        NSString *str = [[NSString alloc] initWithData:responseObject encoding:NSUTF8StringEncoding];
-        str = [str substringFromIndex:17];
-        str = [str substringToIndex:str.length - 41];
-        str = [str stringByReplacingOccurrencesOfString:@"'" withString:@"\""];
-        NSDictionary *dic = [Tools dictionaryWithJsonString:str];
-        NSArray *arr = dic[@"abslist"];
+        NSDictionary *dic = [NetworkManager responseDictionary:responseObject];
+        if (!dic) {
+            if (failure) failure([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+            return;
+        }
+        id arr = dic[@"abslist"];
         ResponseModel *model = [[ResponseModel alloc] init];
-        model.dataArr = [NSMutableArray arrayWithArray:arr];
+        model.dataArr = [NetworkManager dictionaryRows:arr];
         success(model);
     } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
         failure(error);
@@ -141,7 +157,6 @@ SINGLETON_M(NetworkManager)
             success:(HttpSuccessBlock)success
            failure:(HttpFailureBlock)failure {
     NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
-    [_dogManager.requestSerializer setValue:@"antiserver.kuwo.cn" forHTTPHeaderField:@"Host"];//ip
     [_dogManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
         
         NSString *str = [[NSString alloc] initWithData:responseObject encoding:NSUTF8StringEncoding];
@@ -157,76 +172,6 @@ SINGLETON_M(NetworkManager)
     [self getWithPath:path params:params success:success failure:failure showLoading:NO];
 }
 
-- (void)getMusicListWithPath:(NSString *)path params:(NSDictionary *)params success:(HttpSuccessBlock)success failure:(HttpFailureBlock)failure {
-    NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
-    [_musicManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
-        
-        NSString *str = [[NSString alloc] initWithData:responseObject encoding:NSUTF8StringEncoding];
-        str = [str substringFromIndex:9];
-        str = [str substringToIndex:str.length - 1];
-        NSDictionary *dic = [Tools dictionaryWithJsonString:str];
-        NSArray *arr = dic[@"data"][@"song"][@"list"];
-        ResponseModel *model = [[ResponseModel alloc] init];
-        model.dataArr = [NSMutableArray arrayWithArray:arr];
-        success(model);
-    } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
-        failure(error);
-    }];
-}
-
-- (void)getMidPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-               failure:(HttpFailureBlock)failure {
-    NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
-    [_musicManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
-        
-        NSString *str = [[NSString alloc] initWithData:responseObject encoding:NSUTF8StringEncoding];
-        str = [str substringFromIndex:23];
-        str = [str substringToIndex:str.length - 1];
-        NSDictionary *dic = [Tools dictionaryWithJsonString:str];
-        ResponseModel *model = [[ResponseModel alloc] init];
-        model.dataDic = [NSMutableDictionary dictionaryWithDictionary:dic];
-        success(model);
-    } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
-        failure(error);
-    }];
-}
-
-- (void)getLrcWithPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-               failure:(HttpFailureBlock)failure {
-    NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
-    [_musicManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
-        
-        NSString *str = [[NSString alloc] initWithData:responseObject encoding:NSUTF8StringEncoding];
-        NSDictionary *dic = [Tools dictionaryWithJsonString:str];
-        ResponseModel *model = [[ResponseModel alloc] init];
-        model.dataDic = [NSMutableDictionary dictionaryWithDictionary:dic];
-        success(model);
-    } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
-        failure(error);
-    }];
-}
-
-- (void)getCloudLrcWithPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-               failure:(HttpFailureBlock)failure {
-    NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
-    [_cloudManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
-        
-        NSString *str = [[NSString alloc] initWithData:responseObject encoding:NSUTF8StringEncoding];
-        NSDictionary *dic = [Tools dictionaryWithJsonString:str];
-        ResponseModel *model = [[ResponseModel alloc] init];
-        model.dataDic = [NSMutableDictionary dictionaryWithDictionary:dic];
-        success(model);
-    } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
-        failure(error);
-    }];
-}
-
 - (void)getWithPath:(NSString *)path params:(NSDictionary *)params success:(HttpSuccessBlock)success failure:(HttpFailureBlock)failure showLoading:(BOOL)loading {
     if (loading) {
         [Tools showHud];
@@ -239,7 +184,11 @@ SINGLETON_M(NetworkManager)
         if (load) {
             [Tools hideHud];
         }
-        NSDictionary *resDic = (NSDictionary *)responseObject;
+        if (![responseObject isKindOfClass:NSDictionary.class]) {
+            if (failure) failure([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+            return;
+        }
+        NSDictionary *resDic = responseObject;
 //        ResponseModel *model = [[ResponseModel alloc] initModelWithDic:resDic path:pathStr];
         ResponseModel *model = [[ResponseModel alloc] init];
         model.dataDic = [NSMutableDictionary dictionaryWithDictionary:resDic];
@@ -267,7 +216,11 @@ SINGLETON_M(NetworkManager)
         if (load) {
             [Tools hideHud];
         }
-        NSDictionary *resDic = (NSDictionary *)responseObject;
+        if (![responseObject isKindOfClass:NSDictionary.class]) {
+            if (failure) failure([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+            return;
+        }
+        NSDictionary *resDic = responseObject;
         ResponseModel *model = [[ResponseModel alloc] initModelWithDic:resDic path:pathStr];
         if ([self managerReturnData:model]) {
             return;
@@ -335,13 +288,10 @@ SINGLETON_M(NetworkManager)
     NSURLSessionDownloadTask *downloadTask = [_manager downloadTaskWithRequest:request progress:^(NSProgress * _Nonnull downloadProgress) {
         progress(downloadProgress.fractionCompleted);
     } destination:^NSURL * _Nonnull(NSURL * _Nonnull targetPath, NSURLResponse * _Nonnull response) {
-        NSString *toPath = StrFormat(@"%@临时文件.mp3", App.musicPath);
-        NSError *error = nil;
-        [[NSFileManager defaultManager] removeItemAtPath:toPath error:&error];
-        NSURL *url = [NSURL fileURLWithPath:toPath];
-        return url;
+        NSString *name = [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"mp3"];
+        return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
     } completionHandler:^(NSURLResponse * _Nonnull response, NSURL * _Nullable filePath, NSError * _Nullable error) {
-        if (![response.suggestedFilename hasSuffix:@".mp3"]) {
+        if (error || !filePath || ![response.suggestedFilename.lowercaseString hasSuffix:@".mp3"]) {
             failure(error);
         } else {
             ResponseModel *model = [[ResponseModel alloc] init];
@@ -362,13 +312,10 @@ SINGLETON_M(NetworkManager)
     NSURLSessionDownloadTask *downloadTask = [_dogManager downloadTaskWithRequest:request progress:^(NSProgress * _Nonnull downloadProgress) {
         progress(downloadProgress.fractionCompleted);
     } destination:^NSURL * _Nonnull(NSURL * _Nonnull targetPath, NSURLResponse * _Nonnull response) {
-        NSString *toPath = StrFormat(@"%@临时文件.mp3", App.musicPath);
-        NSError *error = nil;
-        [[NSFileManager defaultManager] removeItemAtPath:toPath error:&error];
-        NSURL *url = [NSURL fileURLWithPath:toPath];
-        return url;
+        NSString *name = [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"mp3"];
+        return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
     } completionHandler:^(NSURLResponse * _Nonnull response, NSURL * _Nullable filePath, NSError * _Nullable error) {
-        if (![response.suggestedFilename hasSuffix:@".mp3"]) {
+        if (error || !filePath || ![response.suggestedFilename.lowercaseString hasSuffix:@".mp3"]) {
             failure(error);
         } else {
             ResponseModel *model = [[ResponseModel alloc] init];
@@ -390,7 +337,11 @@ SINGLETON_M(NetworkManager)
         progress(uploadProgress.fractionCompleted);
     } success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
         [Tools hideHud];
-        NSDictionary *resDic = (NSDictionary *)responseObject;
+        if (![responseObject isKindOfClass:NSDictionary.class]) {
+            if (failure) failure([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+            return;
+        }
+        NSDictionary *resDic = responseObject;
         ResponseModel *model = [[ResponseModel alloc] initModelWithDic:resDic path:pathStr];
         if (!model.success) {
             [Tools showToast:model.desc];
@@ -423,7 +374,11 @@ SINGLETON_M(NetworkManager)
         progress(uploadProgress.fractionCompleted);
     } success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
         [Tools hideHud];
-        NSDictionary *resDic = (NSDictionary *)responseObject;
+        if (![responseObject isKindOfClass:NSDictionary.class]) {
+            if (failure) failure([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+            return;
+        }
+        NSDictionary *resDic = responseObject;
         ResponseModel *model = [[ResponseModel alloc] initModelWithDic:resDic path:pathStr];
         if (!model.success) {
             [Tools showToast:model.desc];
@@ -440,10 +395,10 @@ SINGLETON_M(NetworkManager)
     [[AFNetworkReachabilityManager sharedManager] setReachabilityStatusChangeBlock:^(AFNetworkReachabilityStatus status){
         switch (status) {
             case AFNetworkReachabilityStatusUnknown:
-                self.networkStatus = NLNetworkStatusUnNone;
+                self.networkStatus = NLNetworkStatusUnknown;
                 break;
             case AFNetworkReachabilityStatusNotReachable:
-                self.networkStatus = NLNetworkStatusUnknown;
+                self.networkStatus = NLNetworkStatusUnNone;
                 break;
             case AFNetworkReachabilityStatusReachableViaWWAN:
                 self.networkStatus = NLNetworkStatusWAN;

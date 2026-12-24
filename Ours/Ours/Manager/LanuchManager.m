@@ -13,7 +13,7 @@
 
 + (void)launch {
     SignModel *sign = [CacheManager objectForKey:@"sign"];
-    if (sign) {
+    if ([sign isKindOfClass:SignModel.class]) {
         if (sign.token.length > 0 && sign.appId.length > 0) {
             App.user.isLogin = YES;
         }else {
@@ -23,6 +23,12 @@
         App.user.isLogin = NO;
     }
     [self createFilePath];
+    NSString *repairKey = @"Player.LegacyFilenameRepair.v1";
+    if (![CacheManager boolValueForKey:repairKey]) {
+        [MusicManager repairLegacyFilenamesWithCompletion:^(BOOL completed) {
+            if (completed) [CacheManager setBool:YES forKey:repairKey];
+        }];
+    }
 }
 
 + (void)createFilePath {

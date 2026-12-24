@@ -56,6 +56,7 @@
     };
     
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(songListUpdate:) name:@"SongListUpdate" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(musicChanged:) name:@"LikeListUpdate" object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(musicChanged:) name:@"MusicChanged" object:nil];
 }
 
@@ -69,10 +70,7 @@
 }
 
 - (void)addMusics:(NSArray *)arr {
-    for (NSString *mid in arr) {
-        [MusicManager addMusic:mid toSongList:self.name];
-    }
-    [self.tableView reloadData];
+    [MusicManager addMusicIDs:arr toSongList:self.name];
 }
 
 - (void)musicChanged:(NSNotification *)noti {
@@ -102,6 +100,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    [Tools setEmptyMessage:self.musicList.count ? nil : @"歌单是空的\n点右上角的加号添加歌曲" table:tableView];
     return self.musicList.count;
 }
 
@@ -112,26 +111,24 @@
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    MusicModel *music = [MusicManager getMusicWithId:self.musicList[indexPath.row]];
-    PlayVC.musicIds = self.musicList;
-    PlayVC.playingMusic = music.idStr;
-    PlayVC.from = @"Custom";
-    [self.navigationController pushViewController:PlayVC animated:YES];
+    if (indexPath.row >= self.musicList.count || self.navigationController.transitionCoordinator ||
+        [self.navigationController.viewControllers containsObject:PlayVC]) return;
+    NSString *musicID = self.musicList[indexPath.row];
+    [PlayVC selectTrack:musicID queue:self.musicList source:@"Custom" name:self.name];
+    if ([PlayVC.playingMusic isEqualToString:musicID]) [self.navigationController pushViewController:PlayVC animated:YES];
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSString *track = self.musicList[indexPath.row];
     UIContextualAction *remove = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"从歌单移除" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
-        [MusicManager removeMusic:self.musicList[indexPath.row] fromSongList:self.name];
+        [MusicManager removeMusic:track fromSongList:self.name];
+        completionHandler(YES);
     }];
     remove.backgroundColor = TextLightGrayColor;
     
     UISwipeActionsConfiguration *config = [UISwipeActionsConfiguration configurationWithActions:@[remove]];
+    config.performsFirstActionWithFullSwipe = NO;
     return config;
-}
-
-- (void)likeListUpdate:(NSNotification *)noti {
-    self.musicList = [MusicManager getLikeMusicIds];
-    [self.tableView reloadData];
 }
 
 - (void)dealloc {

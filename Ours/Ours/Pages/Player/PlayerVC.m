@@ -12,26 +12,18 @@
 
 @interface PlayerVC () <AVAudioPlayerDelegate, UIGestureRecognizerDelegate>
 
-/**
- *  播放器
- */
 @property (nonatomic, strong) AVAudioPlayer *player;
-/**
- *  下一首
- */
-@property (nonatomic, copy) NSString *nextMusic;
-/**
- *  显示播放进度条的定时器
- */
 @property (nonatomic, strong) NSTimer *timer;
-/**
- *  显示歌词的定时器
- */
-@property (nonatomic, strong) CADisplayLink *lrcTimer;
-/**
- *  判断歌曲播放过程中是否被电话等打断播放
- */
 @property (nonatomic, assign) BOOL isInterruption;
+@property (nonatomic, assign) BOOL visible;
+@property (nonatomic, assign) BOOL scrubbing;
+@property (nonatomic, assign, readwrite) BOOL isPlaying;
+@property (nonatomic, copy, readwrite) NSArray<NSString *> *musicIds;
+@property (nonatomic, copy, readwrite) NSString *playingMusic;
+@property (nonatomic, copy, readwrite) NSString *from;
+@property (nonatomic, copy) NSString *sourceName;
+@property (nonatomic, assign) NSInteger mode;
+@property (nonatomic, strong) MPMediaItemArtwork *artwork;
 /**
  *  歌词
  */
@@ -86,7 +78,7 @@
 @property (strong, nonatomic) UIButton *modeBtn;
 
 @property (nonatomic, copy) NSArray *randomMusicIds;
-@property (nonatomic, copy) NSArray *singleMusicIds;
+
 
 @end
 
@@ -94,81 +86,161 @@
 
 SINGLETON_M(PlayerVC)
 
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(AVAudioSessionInterruptionNotification:) name:AVAudioSessionInterruptionNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(AVAudioSessionRouteChangeNotification:) name:AVAudioSessionRouteChangeNotification object:nil];
-}
-
-- (void)AVAudioSessionInterruptionNotification: (NSNotification *)notificaiton {
-    AVAudioSessionInterruptionType type = [notificaiton.userInfo[AVAudioSessionInterruptionTypeKey] intValue];
-    if (type == AVAudioSessionInterruptionTypeBegan) {
-        if (self.isPlaying) {
-            [self playOrPause];
-            self.isInterruption = YES;
-        }
-    } else {
-        if (self.isInterruption) {
-            self.isInterruption = NO;
-            [self playOrPause];
-        }
+- (instancetype)init {
+    if ((self = [super init])) {
+        NSInteger mode = [CacheManager intValueForKey:@"PlayMode"];
+        _mode = (mode >= 0 && mode <= 2) ? mode : 0;
+        _musicIds = @[];
+        _from = @"Home";
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserver:self selector:@selector(interruption:) name:AVAudioSessionInterruptionNotification object:nil];
+        [center addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
+        [center addObserver:self selector:@selector(libraryChanged:) name:@"MusicListUpdate" object:nil];
+        [center addObserver:self selector:@selector(libraryChanged:) name:@"LikeListUpdate" object:nil];
+        [center addObserver:self selector:@selector(libraryChanged:) name:@"SongListUpdate" object:nil];
+        [center addObserver:self selector:@selector(playlistRenamed:) name:@"PlaylistRenamed" object:nil];
+        [center addObserver:self selector:@selector(lyricsUpdated:) name:@"LyricsUpdated" object:nil];
+        [center addObserver:self selector:@selector(refreshTimer) name:UIApplicationDidBecomeActiveNotification object:nil];
+        [center addObserver:self selector:@selector(stopTimer) name:UIApplicationDidEnterBackgroundNotification object:nil];
     }
+    return self;
 }
 
-- (void)AVAudioSessionRouteChangeNotification: (NSNotification *)notificaiton {
-    AVAudioSessionRouteChangeReason reason = [notificaiton.userInfo[AVAudioSessionRouteChangeReasonKey] intValue];
-    if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
-        if (self.isPlaying) {
-            [self playOrPause];
+- (void)restoreQueue {
+    NSDictionary *state = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"PlayerQueue"];
+    NSArray *all = MusicManager.getAllMusicIds;
+    NSString *last = state ? state[@"track"] : [CacheManager objectForKey:@"LastPlayingMusic"];
+    NSString *source = state ? state[@"source"] : [CacheManager objectForKey:@"LastPlayFrom"];
+    NSArray *saved = state ? state[@"ids"] : [CacheManager objectForKey:@"LastPlayMusicIds"];
+    self.from = [source isKindOfClass:NSString.class] && source.length ? source : @"Home";
+    self.sourceName = state[@"name"];
+    NSSet *valid = [NSSet setWithArray:all];
+    NSMutableOrderedSet *queue = [NSMutableOrderedSet orderedSet];
+    if ([saved isKindOfClass:NSArray.class]) {
+        for (NSString *key in saved) if ([valid containsObject:key]) [queue addObject:key];
+    }
+    if (![last isKindOfClass:NSString.class] || ![queue containsObject:last] || [self.from isEqualToString:@"Home"]) {
+        self.from = @"Home";
+        self.musicIds = all;
+    } else {
+        self.musicIds = queue.array;
+    }
+    self.playingMusic = last && [valid containsObject:last] ? last : self.musicIds.firstObject;
+    [self resetShuffle];
+    // 恢复选择不创建播放器，也不抢占正在使用的音频会话。
+    [self refreshTrack];
+}
+
+- (void)persistQueue {
+    NSArray *savedIDs = [self.from isEqualToString:@"Home"] ? @[] : self.musicIds;
+    [NSUserDefaults.standardUserDefaults setObject:@{@"ids":savedIDs, @"track":self.playingMusic ?: @"",
+        @"source":self.from, @"name":self.sourceName ?: @""} forKey:@"PlayerQueue"];
+}
+
+- (void)playlistRenamed:(NSNotification *)note {
+    if (![self.from isEqualToString:@"Custom"] || ![self.sourceName isEqual:note.object]) return;
+    self.sourceName = note.userInfo[@"name"];
+    self.musicIds = [MusicManager getSongListWithName:self.sourceName];
+    [self resetShuffle];
+    [self persistQueue];
+}
+
+- (void)libraryChanged:(NSNotification *)note {
+    NSArray *queue = self.musicIds;
+    if ([note.name isEqualToString:@"LikeListUpdate"]) {
+        _likeBtn.selected = [MusicManager musicIsLike:self.playingMusic];
+        if (![self.from isEqualToString:@"Like"]) return;
+        queue = MusicManager.getLikeMusicIds;
+    } else if ([note.name isEqualToString:@"SongListUpdate"]) {
+        if (![self.from isEqualToString:@"Custom"] || !self.sourceName.length) return;
+        queue = [MusicManager getSongListWithName:self.sourceName];
+    } else if ([self.from isEqualToString:@"Home"]) {
+        queue = MusicManager.getAllMusicIds;
+    } else if (note.object) {
+        NSMutableArray *remaining = [self.musicIds mutableCopy];
+        [remaining removeObject:note.object];
+        queue = remaining;
+    }
+    if (![queue isEqualToArray:self.musicIds]) {
+        self.musicIds = queue;
+        [self resetShuffle];
+    }
+    if (!self.playingMusic || [self.playingMusic isEqual:note.object]) {
+        [self clearPlayer];
+        if (!queue.count) {
+            self.from = @"Home";
+            self.musicIds = MusicManager.getAllMusicIds;
+            [self resetShuffle];
         }
-    }else if (reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable) {
-        if (!self.isPlaying) {
-            [self playOrPause];
+        self.playingMusic = self.musicIds.firstObject;
+    }
+    [self persistQueue];
+    [self refreshTrack];
+}
+
+- (void)selectTrack:(NSString *)musicID queue:(NSArray *)ids source:(NSString *)source name:(NSString *)name {
+    if (![ids containsObject:musicID] || ![MusicManager getMusicWithId:musicID]) {
+        [Tools showToast:@"歌曲信息不可用"];
+        return;
+    }
+    self.from = source;
+    self.sourceName = name;
+    if (![self.musicIds isEqualToArray:ids]) {
+        self.musicIds = ids;
+        [self resetShuffle];
+    }
+    if (![musicID isEqualToString:self.playingMusic]) [self clearPlayer];
+    self.playingMusic = musicID;
+    [self persistQueue];
+    [self resume];
+}
+
+- (void)interruption:(NSNotification *)note {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan) {
+            if (!self.isPlaying) return;
+            [self pause];
+            self.isInterruption = YES;
+        } else {
+            BOOL resume = self.isInterruption && ([note.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue] &
+                                                   AVAudioSessionInterruptionOptionShouldResume);
+            self.isInterruption = NO;
+            if (resume) [self resume];
         }
+    });
+}
+
+- (void)routeChanged:(NSNotification *)note {
+    if ([note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self pause]; });
     }
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [self addCurrentTimer];
-    [self addLrcTimer];
-}
-
-- (void)setPlayingMusic:(NSString *)playingMusic {
-    if ([playingMusic isEqualToString:_playingMusic]) {
-        return;
-    }
-    _playingMusic = playingMusic;
-    [self startPlayingMusic];
+    self.visible = YES;
+    [self refreshTrack];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
-    [self removeCurrentTimer];
-    [self removeLrcTimer];
+    self.visible = NO;
+    self.scrubbing = NO;
+    [self stopTimer];
 }
 
 - (void)loadView {
     [super loadView];
-    [self loadData];
     [self loadUI];
 }
 
-- (void)loadData {
-    AVAudioSession *session = [AVAudioSession sharedInstance];
-    [session setCategory:AVAudioSessionCategoryPlayback error:nil];
-    [session setActive:YES error:nil];
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    self.navigationController.interactivePopGestureRecognizer.delegate = self;
 }
 
-
-- (void)viewDidAppear:(BOOL)animated{
-    if([self.navigationController respondsToSelector:@selector(interactivePopGestureRecognizer)]) {
-        self.navigationController.interactivePopGestureRecognizer.delegate = self;
-    }
-}
-
-- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer*)gestureRecognizer {
-    return YES;
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    return self.navigationController.viewControllers.count > 1;
 }
 
 - (void)loadUI {
@@ -186,16 +258,10 @@ SINGLETON_M(PlayerVC)
     [self.bottomView addSubview:self.nextBtn];
     [self.bottomView addSubview:self.likeBtn];
     [self.bottomView addSubview:self.modeBtn];
-}
-
-- (void)playWithMusic:(NSString *)musicId {
-    MusicModel *music = [MusicManager getMusicWithId:musicId];
-    NSURL *url = [NSURL fileURLWithPath:StrFormat(@"%@%@", App.musicPath, music.filename)];
-    _player = nil;
-    _player = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:nil];
-    _player.delegate = self;
-    [_player play];
-    self.isPlaying = YES;
+    self.lastBtn.accessibilityLabel = @"上一首";
+    self.nextBtn.accessibilityLabel = @"下一首";
+    self.progressView.userInteractionEnabled = NO;
+    self.slider.accessibilityLabel = @"播放进度";
 }
 
 - (UIView *)topView {
@@ -232,17 +298,7 @@ SINGLETON_M(PlayerVC)
         _modeBtn.frame = CGRectMake(LeftMargin, 100, 50, 50);
         [_modeBtn addTarget:self action:@selector(modeBtnAction:) forControlEvents:UIControlEventTouchUpInside];
         
-        NSInteger playMode = [CacheManager intValueForKey:@"PlayMode"];
-        if (playMode > 0) {
-            _modeBtn.tag = playMode;
-        }
-        NSArray *arr = @[@"play_circle", @"play_random", @"play_single"];
-        [_modeBtn setImage:ImageWithName(arr[_modeBtn.tag]) forState:UIControlStateNormal];
-        if (_modeBtn.tag == 1) {
-            self.randomMusicIds = [self randomItem:self.musicIds];
-        }else if (_modeBtn.tag == 2) {
-            self.randomMusicIds = @[self.playingMusic, self.playingMusic];
-        }
+        [self updateModeButton];
     }
     return _modeBtn;
 }
@@ -324,10 +380,10 @@ SINGLETON_M(PlayerVC)
 
 - (UIButton *)slider {
     if (!_slider) {
-        _slider = [[UIButton alloc] initWithFrame:CGRectMake(65, 30, 30, 30)];
+        _slider = [[UIButton alloc] initWithFrame:CGRectMake(65, 30, 44, 44)];
         _slider.centerX = _progressBg.x;
         _slider.centerY = _progressBg.centerY;
-        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(11, 11, 8, 8)];
+        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(18, 18, 8, 8)];
         dot.backgroundColor = UIColor.whiteColor;
         [dot showShadow:MainColor radius:4];
         [_slider addSubview:dot];
@@ -354,341 +410,250 @@ SINGLETON_M(PlayerVC)
         gradient.endPoint = CGPointMake(0, 1);
         [clearView.layer insertSublayer:gradient atIndex:0];
         
-        UIView *clearView1 = [[UIView alloc] initWithFrame:CGRectMake(0, -30, ScreenWidth, 30)];
-        [_bottomView addSubview:clearView1];
-        CAGradientLayer *gradient1 = [CAGradientLayer layer];
-        gradient1.frame = clearView1.bounds;
-        gradient1.colors = @[(id)COLORA(255, 255, 255, 0).CGColor, (id)UIColor.whiteColor.CGColor];
-        gradient1.startPoint = CGPointMake(0, 0);
-        gradient1.endPoint = CGPointMake(0, 1);
-        [clearView1.layer insertSublayer:gradient1 atIndex:0];
     }
     return _bottomView;
 }
 
-//开始播放音乐
-- (void)startPlayingMusic {
-    [self removeCurrentTimer];
-    [self removeLrcTimer];
-    MusicModel *model = [MusicManager getMusicWithId:self.playingMusic];
-    NSString *title = NotNull(model.name);
-    if (model.singer.length > 0) {
-        title = [title stringByAppendingString:StrFormat(@"-%@", model.singer)];
+- (void)clearPlayer {
+    self.isInterruption = NO;
+    self.isPlaying = NO;
+    self.scrubbing = NO;
+    [self stopTimer];
+    self.player.delegate = nil;
+    [self.player stop];
+    self.player = nil;
+    self.artwork = nil;
+}
+
+- (void)resume {
+    self.isInterruption = NO;
+    MusicModel *music = [MusicManager getMusicWithId:self.playingMusic];
+    if (!music) {
+        [Tools showToast:@"请先选择歌曲"];
+        return;
     }
-    self.title = title;
-    self.progressLabel.text = @"00:00";
-    //开发播放音乐
-    [self playWithMusic:self.playingMusic];
-    self.totalTimeLabel.text = [self stringWithTime:self.player.duration];
-    //打开定时器
-    [self addCurrentTimer];
-    [self addLrcTimer];
-    //切换歌词
-    self.lrcView.fileName = model.lrcname;
-    self.playBtn.selected = YES;
-    
-    //切换锁屏
+    if (!self.player) {
+        NSString *path = [App.musicPath stringByAppendingPathComponent:music.filename];
+        self.player = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:nil];
+        self.player.delegate = self;
+    }
+    if (!self.player.isPlaying) {
+        AVAudioSession *session = AVAudioSession.sharedInstance;
+        self.isPlaying = self.player.duration > 0 &&
+            [session setCategory:AVAudioSessionCategoryPlayback error:nil] &&
+            [session setActive:YES error:nil] && [self.player play];
+        if (!self.isPlaying) {
+            [self clearPlayer];
+            [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+            [Tools showToast:@"无法播放，请检查本地文件"];
+        }
+    }
+    [self refreshTrack];
+}
+
+- (void)pause {
+    self.isInterruption = NO;
+    if (!self.isPlaying) return;
+    [self.player pause];
+    self.isPlaying = NO;
+    [self refreshTrack];
+}
+
+- (void)playOrPause {
+    if (self.isPlaying) [self pause];
+    else [self resume];
+}
+
+- (void)refreshTrack {
+    MusicModel *music = [MusicManager getMusicWithId:self.playingMusic];
+    if (self.isViewLoaded) {
+        NSString *title = music.name ?: @"暂无歌曲";
+        self.title = music.singer.length ? [NSString stringWithFormat:@"%@ - %@", title, music.singer] : title;
+        self.playBtn.selected = self.isPlaying;
+        self.playBtn.accessibilityLabel = self.isPlaying ? @"暂停" : @"播放";
+        self.likeBtn.enabled = self.playBtn.enabled = music != nil;
+        self.likeBtn.selected = [MusicManager musicIsLike:self.playingMusic];
+        self.likeBtn.accessibilityLabel = self.likeBtn.selected ? @"取消收藏" : @"收藏";
+        self.totalTimeLabel.text = [self stringWithTime:self.player.duration];
+        if (self.visible && ![(self.lrcView.fileName ?: @"") isEqualToString:(music.lrcname ?: @"")]) {
+            self.lrcView.fileName = music.lrcname;
+        }
+    }
+    [self refreshTimer];
     [self updateLockedScreenMusic];
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"MusicChanged" object:nil];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"MusicChanged" object:self.playingMusic];
 }
 
-/**
- *  添加定时器
- */
-- (void)addCurrentTimer {
-    self.likeBtn.selected = [MusicManager musicIsLike:self.playingMusic];
-    if (![self.player isPlaying]) return;
-    
-    //在新增定时器之前，先移除之前的定时器
-    [self removeCurrentTimer];
-    [self updateCurrentTimer];
-    self.timer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(updateCurrentTimer) userInfo:nil repeats:YES];
-    [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
+- (void)lyricsUpdated:(NSNotification *)notification {
+    if (notification.object && ![self.playingMusic isEqual:notification.object]) return;
+    if (self.isViewLoaded) self.lrcView.fileName = [MusicManager getMusicWithId:self.playingMusic].lrcname;
 }
 
-/**
- *  移除定时器
- */
-- (void)removeCurrentTimer
-{
+- (void)stopTimer {
     [self.timer invalidate];
     self.timer = nil;
 }
 
-/**
- *  触发定时器
- */
-- (void)updateCurrentTimer {
-    double temp = self.player.currentTime / self.player.duration;
-    self.slider.centerX = temp * self.progressBg.width + self.progressBg.x;
-    self.progressView.width = self.slider.center.x - self.progressBg.x;
-    self.progressLabel.text = [self stringWithTime:self.player.currentTime];
+- (void)refreshTimer {
+    [self stopTimer];
+    if (!self.visible || self.scrubbing || UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
+    [self updateProgress];
+    if (!self.isPlaying) return;
+    self.timer = [NSTimer timerWithTimeInterval:0.2 target:self selector:@selector(updateProgress) userInfo:nil repeats:YES];
+    self.timer.tolerance = 0.04;
+    [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
 }
 
-
-- (void)addLrcTimer {
-    if (self.player.isPlaying == NO && self.lrcTimer) {
-        [self updateLrcTimer];
-        return;
-    }
-    [self removeLrcTimer];
-    [self updateLrcTimer];
-    self.lrcTimer = [CADisplayLink displayLinkWithTarget:self selector:@selector(updateLrcTimer)];
-    [self.lrcTimer addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-}
-
-- (void)removeLrcTimer
-{
-    [self.lrcTimer invalidate];
-    self.lrcTimer = nil;
-}
-
-- (void)updateLrcTimer {
-    self.lrcView.currentTime = self.player.currentTime;
-}
-/**
- *  将时间转化为合适的字符串
- *
- */
-- (NSString *)stringWithTime:(NSTimeInterval)time
-{
-    int minute = round(time) / 60;
-    int second = (int)round(time) % 60;
-    return [NSString stringWithFormat:@"%02d:%02d",minute, second];
-}
-/**
- *  拖动滑块，要做的事情
- *
- */
-- (void)panSlider:(UIPanGestureRecognizer *)sender {
-    //得到挪动距离
-    CGPoint point = [sender translationInView:sender.view];
-    //将translation清空，免得重复叠加
-    [sender setTranslation:CGPointZero inView:sender.view];
-    
-    sender.view.centerX += point.x;
-    if (sender.view.centerX - self.progressBg.x < 0) {
-        sender.view.centerX = self.progressBg.x;
-    }else if (sender.view.centerX > self.progressBg.right){
-        sender.view.x = self.progressBg.right;
-    }
-    self.progressView.width = sender.view.centerX - self.progressBg.x;
-    CGFloat time = (self.progressView.width / self.progressBg.width) * self.player.duration;
+- (void)updateProgress {
+    NSTimeInterval time = self.player.currentTime;
+    double duration = self.player.duration;
+    CGFloat ratio = duration > 0 ? MIN(1, MAX(0, time / duration)) : 0;
+    self.progressView.width = ratio * self.progressBg.width;
+    self.slider.centerX = self.progressBg.x + self.progressView.width;
     self.progressLabel.text = [self stringWithTime:time];
-    
+    self.slider.accessibilityValue = self.progressLabel.text;
+    self.lrcView.currentTime = time;
+}
+
+- (NSString *)stringWithTime:(NSTimeInterval)time {
+    NSInteger seconds = isfinite(time) ? MAX(0, (NSInteger)time) : 0;
+    return [NSString stringWithFormat:@"%02ld:%02ld", (long)(seconds / 60), (long)(seconds % 60)];
+}
+
+- (void)panSlider:(UIPanGestureRecognizer *)sender {
+    if (!self.player || self.progressBg.width <= 0) return;
     if (sender.state == UIGestureRecognizerStateBegan) {
-        [self removeCurrentTimer];
-        [self removeLrcTimer];
+        self.scrubbing = YES;
+        [self stopTimer];
     }
-    else if (sender.state == UIGestureRecognizerStateEnded)
-    {
-        self.player.currentTime = time ;
-        [self addCurrentTimer];
-        [self addLrcTimer];
+    CGFloat x = [sender locationInView:self.progressBg].x;
+    CGFloat width = MIN(self.progressBg.width, MAX(0, x));
+    NSTimeInterval time = self.player.duration * width / self.progressBg.width;
+    self.slider.centerX = self.progressBg.x + width;
+    self.progressView.width = width;
+    self.progressLabel.text = [self stringWithTime:time];
+    if (sender.state == UIGestureRecognizerStateEnded || sender.state == UIGestureRecognizerStateCancelled ||
+        sender.state == UIGestureRecognizerStateFailed) {
+        self.scrubbing = NO;
+        if (sender.state == UIGestureRecognizerStateEnded) [self seekToTime:time];
+        [self refreshTimer];
     }
 }
 
-/**
- *  轻击progressView，使得滑块走到对应位置
- *
- */
 - (void)tapProgressView:(UITapGestureRecognizer *)sender {
-    CGPoint point = [sender locationInView:sender.view];
-    
-    self.player.currentTime = (point.x / sender.view.width) * self.player.duration;
-    
-    [self updateCurrentTimer];
-    [self updateLrcTimer];
+    if (sender.view.width > 0) [self seekToTime:[sender locationInView:sender.view].x / sender.view.width * self.player.duration];
 }
 
 - (void)seekToTime:(double)time {
-    self.player.currentTime = time;
-    [self updateCurrentTimer];
-    [self updateLrcTimer];
+    if (!self.player || !isfinite(time)) return;
+    self.player.currentTime = MIN(self.player.duration, MAX(0, time));
+    if (self.visible) [self updateProgress];
+    [self updateLockedScreenMusic];
 }
 
 - (void)likeBtnAction:(UIButton *)sender {
-    sender.selected = !sender.selected;
-    if (sender.selected) {
-        [MusicManager likeMusic:self.playingMusic];
-    }else {
-        [MusicManager cancelLikeMusic:self.playingMusic];
-    }
+    if (sender.selected) [MusicManager cancelLikeMusic:self.playingMusic];
+    else [MusicManager likeMusic:self.playingMusic];
+    sender.accessibilityLabel = sender.selected ? @"取消收藏" : @"收藏";
 }
 
-- (void)modeBtnAction:(id)sender {
-    _modeBtn.tag ++;
-    if (_modeBtn.tag >= 3) {
-        _modeBtn.tag = 0;
-    }
-    NSArray *arr = @[@"play_circle", @"play_random", @"play_single"];
-    NSString *image = arr[_modeBtn.tag % arr.count];
-    [_modeBtn setImage:ImageWithName(image) forState:UIControlStateNormal];
-    if (_modeBtn.tag == 1) {
-        self.randomMusicIds = [self randomItem:self.musicIds];
-    }else if (_modeBtn.tag == 2) {
-        self.randomMusicIds = @[self.playingMusic, self.playingMusic];
-    }
-    [CacheManager setInt:_modeBtn.tag forKey:@"PlayMode"];
+- (void)updateModeButton {
+    NSArray *icons = @[@"play_circle", @"play_random", @"play_single"];
+    _modeBtn.accessibilityLabel = @[@"列表循环", @"随机播放", @"单曲循环"][self.mode];
+    [_modeBtn setImage:ImageWithName(icons[self.mode]) forState:UIControlStateNormal];
 }
 
-- (NSArray *)randomItem:(NSArray *)arr {
-    NSArray *newArr = [arr sortedArrayUsingComparator:^NSComparisonResult(NSString *str1, NSString *str2) {
-        int seed = arc4random_uniform(2);
-        if (seed) {
-            return [str1 compare:str2];
-        } else {
-            return [str2 compare:str1];
-        }
-    }];
-    return newArr;
+- (void)resetShuffle {
+    self.randomMusicIds = self.mode == 1 ? [MusicManager shuffledIDs:self.musicIds] : nil;
 }
 
-- (void)setMusicIds:(NSArray *)musicIds {
-    _musicIds = musicIds;
-    if (_modeBtn.tag == 1) {
-        self.randomMusicIds = [self randomItem:self.musicIds];
-    }else if (_modeBtn.tag == 2) {
-        self.randomMusicIds = @[self.playingMusic, self.playingMusic];
-    }
-}
-/**
- *  播放或者暂停
- *
- */
-- (void)playOrPause {
-    if (self.playBtn.isSelected == NO) {
-        self.playBtn.selected = YES;
-        [self.player play];
-        self.isPlaying = YES;
-        [self addCurrentTimer];
-        [self addLrcTimer];
-    }else {
-        self.playBtn.selected = NO;
-        if ([self.player isPlaying]) {
-            [self.player pause];
-            self.isPlaying = NO;
-        }
-        [self removeCurrentTimer];
-        [self removeLrcTimer];
-    }
+- (void)modeBtnAction:(UIButton *)sender {
+    self.mode = (self.mode + 1) % 3;
+    [CacheManager setInt:self.mode forKey:@"PlayMode"];
+    [self resetShuffle];
+    [self updateModeButton];
+    [Tools showToast:sender.accessibilityLabel];
 }
 
-- (void)previous {
-    if (self.musicIds.count == 0) {
++ (NSString *)trackInQueue:(NSArray *)queue relativeTo:(NSString *)current offset:(NSInteger)offset {
+    NSUInteger count = queue.count;
+    if (!count) return nil;
+    NSUInteger index = current ? [queue indexOfObject:current] : NSNotFound;
+    if (index == NSNotFound) return offset < 0 ? queue.lastObject : queue.firstObject;
+    return queue[(index + (offset < 0 ? count - 1 : 1)) % count];
+}
+
+- (void)advance:(NSInteger)offset {
+    NSArray *queue = self.mode == 1 ? self.randomMusicIds : self.musicIds;
+    NSString *track = offset ? [PlayerVC trackInQueue:queue relativeTo:self.playingMusic offset:offset] : self.playingMusic;
+    if (!track) {
+        [self pause];
         return;
     }
-    self.playingMusic = [self previousMusic];
-    [self startPlayingMusic];
-}
-
-- (void)next {
-    if (self.musicIds.count == 0) {
+    if (![MusicManager getMusicWithId:track]) {
+        [self pause];
+        [Tools showToast:@"下一首歌曲信息已失效"];
         return;
     }
-    if (App.willStop) {//定时关闭
-        App.willStop = NO;
-        return;
-    }
-    self.playingMusic = [self nextMusic];
-    [self startPlayingMusic];
+    [self clearPlayer];
+    self.playingMusic = track;
+    [self persistQueue];
+    [self resume];
 }
 
-- (NSString *)nextMusic {
-    if (self.musicIds.count == 1) {
-        return _playingMusic;
-    }
-    
-    if (_modeBtn.tag == 1) {
-        NSInteger nextIndex = 0;
-        if ([self.randomMusicIds containsObject:_playingMusic]) {
-            nextIndex = [self.randomMusicIds indexOfObject:_playingMusic] + 1;
-            nextIndex = nextIndex % self.randomMusicIds.count;
-        }
-        return self.randomMusicIds[nextIndex];
-    }else if (_modeBtn.tag == 2) {
-        return self.playingMusic;
-    }else {
-        NSInteger nextIndex = 0;
-        if ([self.musicIds containsObject:_playingMusic]) {
-            nextIndex = [self.musicIds indexOfObject:_playingMusic] + 1;
-            nextIndex = nextIndex % self.musicIds.count;
-        }
-        return self.musicIds[nextIndex];
-    }
-}
-
-- (NSString *)previousMusic {
-    if (self.musicIds.count == 1) {
-        return _playingMusic;
-    }
-    if (_modeBtn.tag == 1) {
-        NSInteger previousIndex = 0;
-        if ([self.randomMusicIds containsObject:_playingMusic]) {
-            previousIndex = [self.randomMusicIds indexOfObject:_playingMusic] - 1;
-            previousIndex = previousIndex % self.randomMusicIds.count;
-        }
-        return self.randomMusicIds[previousIndex];
-    }else if (_modeBtn.tag == 2) {
-        return self.playingMusic;
-    }else {
-        NSInteger previousIndex = 0;
-        if ([self.musicIds containsObject:_playingMusic]) {
-            previousIndex = [self.musicIds indexOfObject:_playingMusic] - 1;
-            previousIndex = previousIndex % self.musicIds.count;
-        }
-        return self.musicIds[previousIndex];
-    }
-}
-
-#pragma mark ----AVAudioPlayerDelegate
+- (void)previous { [self advance:-1]; }
+- (void)next { [self advance:1]; }
 
 - (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player successfully:(BOOL)flag {
-    [self next];
+    if (player != self.player) return;
+    BOOL sleep = self.sleepDeadline && self.sleepDeadline.timeIntervalSinceNow <= 0;
+    if (sleep) {
+        self.sleepDeadline = nil;
+        [NSNotificationCenter.defaultCenter postNotificationName:@"SleepTimerEnded" object:nil];
+    }
+    if (sleep || !flag || !self.musicIds.count) {
+        player.currentTime = 0;
+        [self pause];
+        [AVAudioSession.sharedInstance setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+        return;
+    }
+    [self advance:(self.mode == 2 && [self.musicIds containsObject:self.playingMusic]) ? 0 : 1];
 }
 
-#pragma mark ----锁屏时候的设置，效果需要在真机上才可以看到
+- (void)audioPlayerDecodeErrorDidOccur:(AVAudioPlayer *)player error:(NSError *)error {
+    if (player != self.player) return;
+    [self clearPlayer];
+    [self refreshTrack];
+    [Tools showToast:@"音频解码失败"];
+}
+
 - (void)updateLockedScreenMusic {
-    MPNowPlayingInfoCenter *center = [MPNowPlayingInfoCenter defaultCenter];
+    MPNowPlayingInfoCenter *center = MPNowPlayingInfoCenter.defaultCenter;
+    if (!self.player) {
+        if (center.nowPlayingInfo) center.nowPlayingInfo = nil;
+        return;
+    }
+    NSString *musicID = self.playingMusic;
+    MusicModel *music = [MusicManager getMusicWithId:musicID];
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
-    MusicModel *music = [MusicManager getMusicWithId:self.playingMusic];
-    // 专辑名称
-    info[MPMediaItemPropertyAlbumTitle] = music.name;
-    // 歌手
-    info[MPMediaItemPropertyArtist] = music.singer;
-    // 歌曲名称
     info[MPMediaItemPropertyTitle] = music.name;
-    // 设置图片
-    info[MPMediaItemPropertyArtwork] = [[MPMediaItemArtwork alloc] initWithBoundsSize:CGSizeMake(100, 100) requestHandler:^UIImage *_Nonnull (CGSize size) {
-        NSURL *url = [NSURL fileURLWithPath:StrFormat(@"%@%@", App.musicPath, music.filename)];
-        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
-        NSArray * formatArray =  [asset availableMetadataFormats];
-        NSString *format = formatArray.firstObject;
-        NSArray *metaDataArray = [asset metadataForFormat:format];
-        for (AVMutableMetadataItem *item in metaDataArray) {
-            if ([item.commonKey isEqualToString:@"artwork"]) {//封面
-                return [UIImage imageWithData:(NSData *)item.value];
-            }
-        }
-        NSString *imageId = StrFormat(@"SingerName%@", music.singer);
-        UIImage *image = [CacheManager objectForKey:imageId];
-        if (image) {
-            return image;
-        }
-        return [Tools imageWithColor:COLORA(100, 200, 250, 0.4)];
-    }];
-    // 设置持续时间（歌曲的总时间）
+    info[MPMediaItemPropertyArtist] = music.singer;
     info[MPMediaItemPropertyPlaybackDuration] = @(self.player.duration);
-    // 设置当前播放进度
     info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(self.player.currentTime);
-    // 切换播放信息
+    info[MPNowPlayingInfoPropertyPlaybackRate] = @(self.isPlaying ? 1.0 : 0.0);
+    info[MPMediaItemPropertyArtwork] = self.artwork;
     center.nowPlayingInfo = info;
-    // 成为第一响应者（必备条件）
-    [self becomeFirstResponder];
-}
-
-- (BOOL)willDealloc {
-    return NO;
+    if (self.artwork) return;
+    kWeakself;
+    [MusicManager loadCoverForID:musicID completion:^(UIImage *image) {
+        if (!image || !weakSelf.player || ![weakSelf.playingMusic isEqualToString:musicID]) return;
+        weakSelf.artwork = [[MPMediaItemArtwork alloc] initWithBoundsSize:image.size requestHandler:^UIImage *(CGSize size) {
+            return image;
+        }];
+        NSMutableDictionary *current = [center.nowPlayingInfo mutableCopy];
+        current[MPMediaItemPropertyArtwork] = weakSelf.artwork;
+        center.nowPlayingInfo = current;
+    }];
 }
 
 @end

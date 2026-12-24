@@ -30,7 +30,10 @@ SINGLETON_M(AppManager)
     if (!_ball) {
         _ball = [[SuspendView alloc] initWithFrame:CGRectMake(ScreenWidth - 120, ScreenHeight - 120 - TabBarHeight - 20, 120, 120)];
         _ball.clickBlock = ^{
-            [VC.topViewController.navigationController pushViewController:PlayVC animated:YES];
+            UINavigationController *nav = VC.topViewController.navigationController;
+            if (PlayVC.playingMusic.length && !nav.transitionCoordinator && ![nav.viewControllers containsObject:PlayVC]) {
+                [nav pushViewController:PlayVC animated:YES];
+            }
         };
     }
     return _ball;

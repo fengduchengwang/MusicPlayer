@@ -27,6 +27,7 @@
     [self addSubview:_lead];
     
     _title = [[UILabel alloc] initWithFrame:CGRectMake(_lead.right + 5, 20, 200, 20)];
+    _title.width = MAX(0, self.width - _title.x - 98);
     _title.textColor = TextBlackColor;
     _title.text = dic[@"title"];
     _title.font = FONT(15);

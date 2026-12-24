@@ -8,7 +8,9 @@
 #import <Foundation/Foundation.h>
 
 @interface LrcLine : NSObject
-@property (nonatomic, copy) NSString *time;
+@property (nonatomic, assign) NSTimeInterval seconds;
++ (NSMutableArray<LrcLine *> *)parse:(NSString *)text;
++ (NSInteger)indexAtTime:(NSTimeInterval)time lines:(NSArray<LrcLine *> *)lines;
 @property (nonatomic, copy) NSString *word;
 + (NSMutableArray *)lrcLinesWithFileName:(NSString *)fileName;
 @end

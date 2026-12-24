@@ -40,7 +40,7 @@
 }
 
 + (BOOL)isBlankString:(NSString *)string {
-    if (string == nil || string == NULL) {
+    if (![string isKindOfClass:NSString.class]) {
         return YES;
     }
     if ([string isKindOfClass:[NSNull class]]) {
@@ -140,59 +140,58 @@
 }
 
 + (void)showToast:(NSString *)str time:(NSTimeInterval)time {
-    if (str.length == 0) {
+    if (!str.length) return;
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self showToast:str time:time]; });
         return;
     }
-    UIImageView *bgView = [[UIImageView alloc] initWithFrame:TopWindow.bounds];
-    bgView.userInteractionEnabled = YES;
-    
-    float viewWith = ScreenWidth / 2;
-    UILabel* label = [[UILabel alloc] initWithFrame:CGRectMake(10.f, 10.f, viewWith - 20, 0)];
-    [label setText:str];
-    [label setNumberOfLines:0];
-    [label setFont:FONT(15)];
-    [label setTextAlignment:NSTextAlignmentCenter];
-    [label setBackgroundColor:[UIColor clearColor]];
-    [label setTextColor:[UIColor whiteColor]];
+    static __weak UIView *lastToast;
+    [lastToast removeFromSuperview];
+    UIWindow *window = TopWindow;
+    if (!window) return;
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, window.bounds.size.width - 80, 0)];
+    label.text = str;
+    label.numberOfLines = 0;
+    label.font = FONT(15);
+    label.textColor = UIColor.whiteColor;
+    label.textAlignment = NSTextAlignmentCenter;
     [label sizeToFit];
-
-    UIView *grayView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, label.width + 20, label.height + 20)];
-    grayView.layer.cornerRadius = 10;
-    grayView.backgroundColor = COLORA(0.2f, 0.2f, 0.2f, 0.6f);
-    [grayView addSubview:label];
-    [bgView addSubview:grayView];
-    grayView.center = bgView.center;
-    
-    [TopWindow addSubview:bgView];
-    
-    [UIView animateWithDuration:0.2f
-                     animations:^{
-                         grayView.alpha = 1;
-                     }
-                     completion:^(BOOL finished){
-                         [NSTimer scheduledTimerWithTimeInterval:time-0.4f
-                                                          target:self
-                                                        selector:@selector(hideTip:)
-                                                        userInfo:bgView
-                                                         repeats:NO];
-                     }];
+    UIView *toast = [[UIView alloc] initWithFrame:CGRectMake(0, 0, label.width + 32, label.height + 22)];
+    toast.userInteractionEnabled = NO;
+    toast.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.78];
+    toast.layer.cornerRadius = 12;
+    label.center = CGPointMake(toast.width / 2, toast.height / 2);
+    [toast addSubview:label];
+    toast.center = CGPointMake(CGRectGetMidX(window.bounds), CGRectGetMidY(window.bounds));
+    [window addSubview:toast];
+    lastToast = toast;
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, str);
+    [UIView animateWithDuration:0.2 delay:MAX(0.3, time - 0.2) options:UIViewAnimationOptionAllowUserInteraction animations:^{
+        toast.alpha = 0;
+    } completion:^(BOOL finished) { [toast removeFromSuperview]; }];
 }
 
-+ (void)hideTip:(NSTimer *)timer {
-    UIView* flashTipView = (UIView *)[timer userInfo];
-    [UIView animateWithDuration:0.2f
-                     animations:^{
-                         flashTipView.alpha = 0;
-                     }
-                     completion:^(BOOL finished){
-                         [flashTipView removeFromSuperview];
-                     }];
++ (void)setEmptyMessage:(NSString *)message table:(UITableView *)table {
+    if (!message.length) {
+        if (table.backgroundView) table.backgroundView = nil;
+        return;
+    }
+    UILabel *label = (UILabel *)table.backgroundView;
+    if (![label isKindOfClass:UILabel.class]) {
+        label = [UILabel new];
+        label.font = FONT(15);
+        label.numberOfLines = 0;
+        label.textAlignment = NSTextAlignmentCenter;
+        label.textColor = UIColor.secondaryLabelColor;
+        label.userInteractionEnabled = NO;
+        table.backgroundView = label;
+    }
+    label.text = message;
 }
 
 + (void)showAlertTitle:(NSString *)title content:(NSString *)content btnText:(NSString *)btnText {
     UIAlertController *alertVC = [UIAlertController alertControllerWithTitle:title message:content preferredStyle:UIAlertControllerStyleAlert];
     UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:btnText style:UIAlertActionStyleCancel handler:nil];
-    [cancelAction setValue:MainColor forKey:@"_titleTextColor"];
     [alertVC addAction:cancelAction];
     [VC presentViewController:alertVC animated:YES completion:nil];
 }
@@ -216,22 +215,9 @@
 // 字典转json字符串方法
 
  + (NSString *)jsonStringWithDictionary:(NSDictionary *)dic {
-    NSError *error;
-    NSData *jsonData = [NSJSONSerialization dataWithJSONObject:dic options:NSJSONWritingPrettyPrinted error:&error];
-    NSString *jsonString;
-    if (!jsonData) {
-        NSLog(@"%@",error);
-    }else{
-        jsonString = [[NSString alloc]initWithData:jsonData encoding:NSUTF8StringEncoding];
-    }
-    NSMutableString *mutStr = [NSMutableString stringWithString:jsonString];
-    NSRange range = {0,jsonString.length};
-    //去掉字符串中的空格
-    [mutStr replaceOccurrencesOfString:@" " withString:@"" options:NSLiteralSearch range:range];
-    NSRange range2 = {0,mutStr.length};
-    //去掉字符串中的换行符
-    [mutStr replaceOccurrencesOfString:@"\n" withString:@"" options:NSLiteralSearch range:range2];
-    return mutStr;
+    if (![NSJSONSerialization isValidJSONObject:dic]) return @"";
+    NSData *data = [NSJSONSerialization dataWithJSONObject:dic options:0 error:nil];
+    return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"";
 }
 
 + (NSArray *)arrayWithJsonString:(NSString *)jsonString {
@@ -271,7 +257,7 @@
 }
 
 + (UIImage *)scaleSizeImage:(UIImage *)image toSize:(CGSize)size{
-    if (image.size.width > size.width) {
+    if (image && size.width > 0 && size.height > 0 && image.size.width > size.width) {
         UIGraphicsBeginImageContext(size);
         [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
         UIImage * resultImage = UIGraphicsGetImageFromCurrentImageContext();
@@ -323,6 +309,7 @@
 
 + (UIImage *)resetImageName:(NSString *)name color:(UIColor *)color {
     UIImage *image = ImageWithName(name);
+    if (!image || !image.size.width || !image.size.height) return nil;
     UIGraphicsBeginImageContextWithOptions(image.size, NO, 0.0f);
     [color setFill];
     CGRect bounds = CGRectMake(0, 0, image.size.width, image.size.height);
@@ -358,8 +345,8 @@
 }
 
 + (void)showHud:(NSString *)tipsString {
-    if ([UIApplication sharedApplication].keyWindow) {
-        MBProgressHUD *hud = [MBProgressHUD showHUDAddedTo:[UIApplication sharedApplication].keyWindow animated:YES];
+    if (TopWindow) {
+        MBProgressHUD *hud = [MBProgressHUD showHUDAddedTo:TopWindow animated:YES];
         if (tipsString.length > 0) {
             UILabel *tips = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, 30)];
             tips.text = tipsString;
@@ -371,7 +358,7 @@
         }
     }
     
-//    MBProgressHUD *hud = [MBProgressHUD showHUDAddedTo:[UIApplication sharedApplication].keyWindow animated:YES];
+//    MBProgressHUD *hud = [MBProgressHUD showHUDAddedTo:TopWindow animated:YES];
 //    NSURL *fileUrl = [[NSBundle bundleWithPath:[[NSBundle mainBundle] bundlePath]]URLForResource:@"fun_escape_loading" withExtension:@"gif"];
 //    CGImageSourceRef gifSource = CGImageSourceCreateWithURL((CFURLRef)fileUrl, NULL);//将GIF图片转换成对应的图片源
 //    size_t frameCout = CGImageSourceGetCount(gifSource);//获取其中图片源个数，即由多少帧图片组成
@@ -401,7 +388,7 @@
 }
 
 + (void)hideHud {
-    [MBProgressHUD hideHUDForView:[UIApplication sharedApplication].keyWindow animated:YES];
+    [MBProgressHUD hideHUDForView:TopWindow animated:YES];
 }
 
 + (NSInteger)timeWithString:(NSString *)dateStr formatter:(NSString *)formatter {
@@ -434,12 +421,15 @@
     [filter setValue:data forKey:@"inputMessage"];
     CIImage *outputImage = [filter outputImage];
     
+    if (!outputImage || !isfinite(size) || size <= 0 || CGRectIsEmpty(outputImage.extent)) return nil;
     CGRect rect = CGRectIntegral(outputImage.extent);
     CGFloat scale = MIN(size/CGRectGetWidth(rect), size/CGRectGetHeight(rect));
     size_t width = CGRectGetWidth(rect) * scale;
     size_t height = CGRectGetHeight(rect) * scale;
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceGray();
     CGContextRef bitmapRef = CGBitmapContextCreate(nil, width, height, 8, 0, cs, (CGBitmapInfo)kCGImageAlphaNone);
+    CGColorSpaceRelease(cs);
+    if (!bitmapRef) return nil;
     CIContext *context = [CIContext contextWithOptions:nil];
     CGImageRef bitmapImage = [context createCGImage:outputImage fromRect:rect];
     CGContextSetInterpolationQuality(bitmapRef, kCGInterpolationNone);
@@ -449,19 +439,9 @@
     CGImageRef scaledImage = CGBitmapContextCreateImage(bitmapRef);
     CGContextRelease(bitmapRef);
     CGImageRelease(bitmapImage);
+    if (!scaledImage) return nil;
     UIImage *codeImage = [UIImage imageWithCGImage:scaledImage];
-    
-    UIGraphicsBeginImageContext(codeImage.size);
-    [codeImage drawInRect:CGRectMake(0, 0, codeImage.size.width, codeImage.size.height)];
-//    UIImage *centerImg = ImageWithName(@"app_icon");
-//    CGFloat centerW = codeImage.size.width*0.3;
-//    CGFloat centerH = centerW;
-//    CGFloat centerX = (codeImage.size.width - centerW)*0.5;
-//    CGFloat centerY = (codeImage.size.height - centerH)*0.5;
-//    [centerImg drawInRect:CGRectMake(centerX, centerY, centerW, centerH)];
-    codeImage = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    
+    CGImageRelease(scaledImage);
     return codeImage;
 }
 

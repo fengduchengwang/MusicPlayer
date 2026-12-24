@@ -6,7 +6,7 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "ZipArchive.h"
+
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -14,12 +14,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)copyMusicZipToSanbox:(NSString *)path;
 + (void)copyLrcZipToSanbox:(NSString *)path;
 
-
-//初始化导入歌词和歌曲，只一次，不支持后续导入
-+ (void)configMusicLrc;
-
-//copy
-+ (void)copyZipToSanbox:(NSString *)name;
 
 @end
 

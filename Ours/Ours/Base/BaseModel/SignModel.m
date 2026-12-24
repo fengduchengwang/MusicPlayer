@@ -10,11 +10,13 @@
 
 @implementation SignModel
 
++ (BOOL)supportsSecureCoding { return YES; }
+
 - (nullable instancetype)initWithCoder:(NSCoder *)coder {
     self = [super init];
     if (self) {
-        self.token = [coder decodeObjectForKey:@"token"];
-        self.appId = [coder decodeObjectForKey:@"appId"];
+        self.token = [coder decodeObjectOfClass:NSString.class forKey:@"token"];
+        self.appId = [coder decodeObjectOfClass:NSString.class forKey:@"appId"];
     }
     return self;
 }

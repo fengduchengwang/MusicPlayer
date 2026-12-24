@@ -17,7 +17,14 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface MusicManager : NSObject
+// 一次性修正旧版同名歌曲的文件引用，保留歌曲 ID 和音频文件。
++ (void)repairLegacyFilenamesWithCompletion:(void (^)(BOOL completed))completion;
 + (void)randomAllMusics;
++ (NSArray *)shuffledIDs:(NSArray *)ids;
++ (NSOperation *)searchIDs:(NSArray<NSString *> *)ids query:(NSString *)query completion:(void (^)(NSArray *result))completion;
++ (NSDictionary<NSString *, NSArray *> *)singerGroups;
++ (void)addMusicIDs:(NSArray *)ids toSongList:(NSString *)name;
++ (void)importFiles:(NSArray<NSDictionary *> *)items completion:(void (^)(NSUInteger count))completion;
 //通过id删除歌曲
 + (void)deleteMusic:(NSString *)idStr;
 //歌曲导入
@@ -27,7 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
 //获取所有歌曲id
 + (NSArray *)getAllMusicIds;
 //通过id获取歌曲对象
-+ (MusicModel *)getMusicWithId:(NSString *)idString;
++ (nullable MusicModel *)getMusicWithId:(NSString *)idString;
 //通过id列表获取歌曲对象列表
 + (NSArray *)getMusicsWithIds:(NSArray *)idStrings;
 //获取歌曲喜欢列表
@@ -42,6 +49,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)likeMusicToTop:(NSString *)musicId;
 //导入文件后打开app
 + (void)shareMusic;
++ (void)openLocalFile:(NSURL *)file title:(NSString *)title;
 //编辑
 + (void)editMusic:(NSString *)musicId;
 //下载的歌曲copy到本地
@@ -49,7 +57,7 @@ NS_ASSUME_NONNULL_BEGIN
 //通过文件导入歌词
 + (void)addLrc:(NSDictionary *)info;
 //下载歌词文本导入本地
-+ (void)addLrcContent:(NSString *)content ids:(NSString *)musicId;
++ (BOOL)addLrcContent:(NSString *)content ids:(NSString *)musicId;
 //获取所有歌手
 + (NSArray *)getLAllSingers;
 //获取歌手歌曲
@@ -68,6 +76,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)addMusic:(NSString *)musicId toSongList:(NSString *)listName;
 //移除歌单中歌曲
 + (void)removeMusic:(NSString *)musicId fromSongList:(NSString *)listName;
+@end
+
+@interface MusicManager (Artwork)
++ (void)loadCoverForID:(NSString *)musicID completion:(void (^)(UIImage * _Nullable image))completion;
 @end
 
 NS_ASSUME_NONNULL_END

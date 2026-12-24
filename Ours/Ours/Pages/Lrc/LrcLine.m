@@ -1,46 +1,75 @@
-//
-//  HomeVC.h
-//  Ours
-//
-//  Created by hao on 2023/1/3.
-//
-
 #import "LrcLine.h"
+
 @implementation LrcLine
-+ (NSMutableArray *)lrcLinesWithFileName:(NSString *)fileName;
-{
-    if (!fileName) return nil;
-    NSMutableArray *lrcLines = [NSMutableArray array];
-    NSURL *url = [NSURL fileURLWithPath:StrFormat(@"%@%@", App.lrcPath, fileName)];
-    NSString *lrcStr = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
-    //分割字符串，以换行符进行分割，将一句句歌词单独分割出来
-    NSArray *lrcCmps = [lrcStr componentsSeparatedByString:@"\n"];
-    
-    [lrcCmps enumerateObjectsUsingBlock:^(NSString *lineStr, NSUInteger idx, BOOL * _Nonnull stop) {
-        LrcLine *lrcLine = [[LrcLine alloc] init];
-        [lrcLines addObject:lrcLine];
-        
-        // 如果是歌词的头部信息（歌名、歌手、专辑）
-        if ([lineStr hasPrefix:@"[ti:"] || [lineStr hasPrefix:@"[ar:"] || [lineStr hasPrefix:@"[al:"] ) {
-            NSString *word = [[lineStr componentsSeparatedByString:@":"] lastObject];
-            lrcLine.word = [word substringToIndex:word.length - 1];
-        } else if ([lineStr hasPrefix:@"["]) { // 非头部信息
-            NSArray *array = [lineStr componentsSeparatedByString:@"]"];
-            lrcLine.time = [[array firstObject] substringFromIndex:1];
-            lrcLine.word = [array lastObject];
+
++ (NSMutableArray *)lrcLinesWithFileName:(NSString *)fileName {
+    if (!fileName.length || ![fileName isEqualToString:fileName.lastPathComponent]) return [NSMutableArray array];
+    NSString *path = [App.lrcPath stringByAppendingPathComponent:fileName];
+    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    if (!text) text = [NSString stringWithContentsOfFile:path usedEncoding:NULL error:nil];
+    return [self parse:text];
+}
+
++ (NSMutableArray<LrcLine *> *)parse:(NSString *)text {
+    NSMutableArray<LrcLine *> *lines = [NSMutableArray array];
+    if (!text.length) return lines;
+    static NSRegularExpression *stamp;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        stamp = [NSRegularExpression regularExpressionWithPattern:@"\\[([0-9]{1,4}):([0-5]?[0-9])(?:[.:]([0-9]{1,3}))?\\]"
+                                                        options:0 error:nil];
+    });
+    NSMutableArray *plain = [NSMutableArray array];
+    __block double offset = 0;
+    [text enumerateLinesUsingBlock:^(NSString *row, BOOL *stop) {
+        NSString *line = [row stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!line.length) return;
+        if ([line.lowercaseString hasPrefix:@"[offset:"]) {
+            offset = [line substringFromIndex:8].integerValue / 1000.0;
+            return;
+        }
+        NSArray *matches = [stamp matchesInString:line options:0 range:NSMakeRange(0, line.length)];
+        if (!matches.count) {
+            if (![line hasPrefix:@"["]) [plain addObject:line];
+            return;
+        }
+        NSString *word = [stamp stringByReplacingMatchesInString:line options:0 range:NSMakeRange(0, line.length) withTemplate:@""];
+        for (NSTextCheckingResult *match in matches) {
+            LrcLine *entry = [LrcLine new];
+            NSRange fraction = [match rangeAtIndex:3];
+            double part = fraction.location == NSNotFound ? 0 :
+                [line substringWithRange:fraction].integerValue / pow(10, fraction.length);
+            entry.seconds = 60 * [line substringWithRange:[match rangeAtIndex:1]].integerValue +
+                            [line substringWithRange:[match rangeAtIndex:2]].integerValue + part;
+            entry.word = word;
+            [lines addObject:entry];
         }
     }];
-    if (lrcLines.count == 0) {
-        return nil;
-    }else{
-//        for (int i = 0; i < 6; i++) {
-//            LrcLine *lrcLine = [[LrcLine alloc] init];
-//            lrcLine.time = @"00:00.00";
-//            lrcLine.word = @"";
-//            [lrcLines insertObject:lrcLine atIndex:0];
-//        }
-        return lrcLines;
+    if (!lines.count) {
+        for (NSString *word in plain) {
+            LrcLine *entry = [LrcLine new];
+            entry.seconds = -1;
+            entry.word = word;
+            [lines addObject:entry];
+        }
+        return lines;
     }
-    
+    for (LrcLine *entry in lines) entry.seconds = MAX(0, entry.seconds - offset);
+    [lines sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(LrcLine *a, LrcLine *b) {
+        return [@(a.seconds) compare:@(b.seconds)];
+    }];
+    return lines;
 }
+
++ (NSInteger)indexAtTime:(NSTimeInterval)time lines:(NSArray<LrcLine *> *)lines {
+    if (!lines.count || lines.firstObject.seconds < 0 || !isfinite(time)) return NSNotFound;
+    NSUInteger low = 0, high = lines.count;
+    while (low < high) {
+        NSUInteger mid = low + (high - low) / 2;
+        if (lines[mid].seconds <= time) low = mid + 1;
+        else high = mid;
+    }
+    return low ? (NSInteger)low - 1 : NSNotFound;
+}
+
 @end

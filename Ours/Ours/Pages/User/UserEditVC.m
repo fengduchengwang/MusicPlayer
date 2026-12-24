@@ -108,7 +108,7 @@
     imagePicker.allowPickingVideo = NO;
     imagePicker.sortAscendingByModificationDate = NO;
     [imagePicker setDidFinishPickingPhotosHandle:^(NSArray<UIImage *> *photos, NSArray *assets, BOOL isStop) {
-        UIImage *image = photos[0];
+        UIImage *image = photos.firstObject;
         if (image) {
             [CacheManager saveObject:image forKey:@"LrcBgImage"];
             [[NSNotificationCenter defaultCenter] postNotificationName:@"LrcBgUpdateNotification" object:nil];

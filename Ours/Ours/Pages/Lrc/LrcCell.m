@@ -35,13 +35,7 @@
 }
 
 - (void)doubleTap {
-    NSArray *times = [_lrcLine.time componentsSeparatedByString:@":"];
-    if (times.count == 2) {
-        NSInteger min = [times[0] integerValue];
-        double sec = [times[1] doubleValue];
-        double time = min*60.0 + sec;
-        [PlayVC seekToTime:time];
-    }
+    if (_lrcLine && _lrcLine.seconds >= 0) [PlayVC seekToTime:_lrcLine.seconds];
 }
 
 - (void)setLrcLine:(LrcLine *)lrcLine {

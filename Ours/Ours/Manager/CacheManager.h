@@ -12,9 +12,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface CacheManager : NSObject
 
-+ (void)saveObject:(id)object forKey:(NSString *)key;
++ (BOOL)saveObject:(id)object forKey:(NSString *)key;
 + (void)deleteObjectForKey:(NSString *)key;
-+ (id)objectForKey:(NSString *)key;
++ (nullable id)objectForKey:(NSString *)key;
 
 + (void)setBool:(BOOL)object forKey:(NSString *)key;
 + (void)setInt:(NSInteger)object forKey:(NSString *)key;

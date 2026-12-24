@@ -10,6 +10,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface EditSongListAlert : UIView
+@property (nonatomic, copy, nullable) void (^created)(NSString *name);
 - (id)initWithName:(NSString *)name;
 - (void)show;
 @end

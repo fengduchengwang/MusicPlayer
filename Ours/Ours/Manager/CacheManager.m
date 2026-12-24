@@ -7,82 +7,113 @@
 //
 
 #import "CacheManager.h"
+#import "SignModel.h"
 
 #define UserDefault [NSUserDefaults standardUserDefaults]
 
 @implementation CacheManager
 
-+ (void)saveObject:(id)object forKey:(NSString *)key {
-    NSString *path = [CacheManager findPath:key];
-    BOOL success = [NSKeyedArchiver archiveRootObject:object toFile:path];
-    if (success) {
-        NSLog(@"归档成功");
-    }else {
-        NSLog(@"归档失败");
+// 只缓存曲库对象和列表。图片由封面加载器按内存开销单独管理。
++ (NSCache *)objects {
+    static NSCache *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [NSCache new];
+        cache.countLimit = 3000;
+    });
+    return cache;
+}
+
++ (NSString *)archiveDirectory {
+    return [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/Archive"];
+}
+
++ (NSString *)findPath:(NSString *)key {
+    if (![key isKindOfClass:NSString.class] || !key.length || [key containsString:@"/"]) return nil;
+    NSString *directory = [self archiveDirectory];
+    return [directory stringByAppendingPathComponent:[key stringByAppendingString:@".plist"]];
+}
+
++ (void)cacheObject:(id)object key:(NSString *)key {
+    if ([object isKindOfClass:MusicModel.class] || [object isKindOfClass:NSArray.class] ||
+        [object isKindOfClass:NSDictionary.class]) {
+        [self.objects setObject:[object copy] forKey:key];
+    } else {
+        [self.objects removeObjectForKey:key];
+    }
+}
+
++ (BOOL)saveObject:(id)object forKey:(NSString *)key {
+    NSString *path = [self findPath:key];
+    if (!path || !object) return NO;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:object requiringSecureCoding:YES error:nil];
+    if (!data) return NO;
+    @synchronized (self) {
+        NSFileManager *files = NSFileManager.defaultManager;
+        if (![files createDirectoryAtPath:path.stringByDeletingLastPathComponent
+              withIntermediateDirectories:YES attributes:nil error:nil]) return NO;
+        if (![data writeToFile:path options:NSDataWritingAtomic error:nil]) return NO;
+        [self cacheObject:object key:key];
+        return YES;
     }
 }
 
 + (void)deleteObjectForKey:(NSString *)key {
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/Archive/%@.plist", key]];
-    BOOL exists = [[NSFileManager defaultManager] fileExistsAtPath:path];
-    if (exists) {
-        [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    NSString *path = [self findPath:key];
+    if (!path) return;
+    @synchronized (self) {
+        [self.objects removeObjectForKey:key];
+        NSFileManager *files = NSFileManager.defaultManager;
+        if ([[files attributesOfItemAtPath:path error:nil].fileType isEqualToString:NSFileTypeRegular]) {
+            [files removeItemAtPath:path error:nil];
+        }
     }
 }
 
 + (id)objectForKey:(NSString *)key {
-    NSString *path = [CacheManager findPath:key];
-    id object;
-    @try {
-        object = [NSKeyedUnarchiver unarchiveObjectWithFile:path];
-    } @catch (NSException *ex) {
-        object = nil;
-    }
-    return object;
-}
-
-+ (NSString *)findPath:(NSString *)key {
-    
-    NSString *docPath = NSHomeDirectory();
-    NSString *path = [docPath stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/Archive/%@.plist", key]];
-    NSString *directory = [path stringByDeletingLastPathComponent];
-    BOOL fileExists = [[NSFileManager defaultManager] fileExistsAtPath:directory isDirectory:nil];
-    if (!fileExists) {
-        NSLog(@"文件夹不存在");
-        NSError *error = nil;
-        [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&error];
-        if (error) {
-            NSLog(@"文件夹创建失败errorInfo=%@",error.description);
-        } else {
-            NSLog(@"文件夹创建成功");
+    if (![key isKindOfClass:NSString.class] || !key.length) return nil;
+    id cached = [self.objects objectForKey:key];
+    if (cached) return cached;
+    NSString *path = [self findPath:key];
+    if (!path) return nil;
+    static NSSet *classes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        classes = [NSSet setWithObjects:NSString.class, NSNumber.class, NSArray.class, NSDictionary.class,
+                   NSData.class, UIImage.class, MusicModel.class, SignModel.class, nil];
+    });
+    // 读取时允许旧的 keyed archive，但仅解码本应用使用的类型。
+    @synchronized (self) {
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        if (!data) return nil;
+        @try {
+            id value = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:nil];
+            if (value) [self cacheObject:value key:key];
+            return value;
+        } @catch (NSException *exception) {
+            return nil;
         }
     }
-    return path;
 }
 
 + (void)setBool:(BOOL)object forKey:(NSString *)key {
     [UserDefault setBool:object forKey:key];
-    [UserDefault synchronize];
 }
 
 + (void)setInt:(NSInteger)object forKey:(NSString *)key {
     [UserDefault setInteger:object forKey:key];
-    [UserDefault synchronize];
 }
 
 + (void)setDouble:(double)object forKey:(NSString *)key {
     [UserDefault setDouble:object forKey:key];
-    [UserDefault synchronize];
 }
 
 + (void)setFloat:(float)object forKey:(NSString *)key {
     [UserDefault setFloat:object forKey:key];
-    [UserDefault synchronize];
 }
 
 + (void)setString:(NSString *)object forKey:(NSString *)key {
     [UserDefault setObject:object forKey:key];
-    [UserDefault synchronize];
 }
 
 + (BOOL)boolValueForKey:(NSString *)key {

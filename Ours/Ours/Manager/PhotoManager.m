@@ -52,7 +52,8 @@ SINGLETON_M(PhotoManager)
         [actionSheet addAction:photoAction];
     }
     UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
-        NSLog(@"点击了取消");
+        self.imagePicker = nil;
+        self.finishBlock = nil;
     }];
     [actionSheet addAction:cancelAction];
     [VC presentViewController:actionSheet animated:YES completion:nil];
@@ -60,14 +61,18 @@ SINGLETON_M(PhotoManager)
 
 - (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<NSString *,id> *)info {
     [picker dismissViewControllerAnimated:YES completion:nil];
-    UIImage *image = [info objectForKey:UIImagePickerControllerEditedImage];
+    UIImage *image = info[UIImagePickerControllerEditedImage] ?: info[UIImagePickerControllerOriginalImage];
     if (self.finishBlock) {
         self.finishBlock(image);
     }
+    self.imagePicker = nil;
+    self.finishBlock = nil;
 }
 
 - (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
     [picker dismissViewControllerAnimated:YES completion:nil];
+    self.imagePicker = nil;
+    self.finishBlock = nil;
 }
 
 - (void)savePhotoWithUrl:(NSString *)url {
@@ -76,6 +81,7 @@ SINGLETON_M(PhotoManager)
     }
     _tmpImageView = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, ScreenWidth)];
     [_tmpImageView sd_setImageWithURL:URLEncode(url) completed:^(UIImage * _Nullable image, NSError * _Nullable error, SDImageCacheType cacheType, NSURL * _Nullable imageURL) {
+        if (!image) { [Tools showToast:@"图片加载失败"]; return; }
         UIImageWriteToSavedPhotosAlbum(image, self, @selector(image:didFinishSavingWithError:contextInfo:), nil);
     }];
 }

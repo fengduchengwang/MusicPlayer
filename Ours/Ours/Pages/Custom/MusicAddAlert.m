@@ -14,6 +14,7 @@
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UITextField *textView;
 @property (nonatomic, copy) NSArray *musicList;
+@property (nonatomic, strong) NSOperation *searchTask;
 @property (nonatomic, copy) NSArray *searchList;
 @property (nonatomic, strong) NSMutableArray *selectedList;
 @property (nonatomic, copy) NSString *listName;
@@ -26,7 +27,9 @@
     if (self) {
         self.backgroundColor = ClearColor;
         self.listName = listName;
-        self.musicList = [MusicManager getAllMusicIds];
+        NSMutableArray *available = [MusicManager.getAllMusicIds mutableCopy];
+        [available removeObjectsInArray:[MusicManager getSongListWithName:listName]];
+        self.musicList = available;
         self.searchList = self.musicList;
         self.selectedList = [NSMutableArray array];
         [self loadUI];
@@ -69,6 +72,7 @@
     _textView.returnKeyType = UIReturnKeySearch;
     _textView.inputAccessoryView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, 0)];
     _textView.delegate = self;
+    [_textView addTarget:self action:@selector(textChanged:) forControlEvents:UIControlEventEditingChanged];
     _textView.placeholder = @"搜索";
     _textView.font = FONT(13);
     _textView.textColor = TextBlackColor;
@@ -108,6 +112,7 @@
 }
 
 - (void)saveAction {
+    if (!self.selectedList.count) { [Tools showToast:@"请先选择歌曲"]; return; }
     if (self.saveBlock) {
         self.saveBlock([self.selectedList copy]);
     }
@@ -136,6 +141,8 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    NSString *empty = self.textView.text.length ? @"没有找到匹配的歌曲" : @"暂无可选歌曲";
+    [Tools setEmptyMessage:self.searchList.count ? nil : empty table:tableView];
     return self.searchList.count;
 }
 
@@ -153,17 +160,11 @@
     }else {
         [self.selectedList addObject:mid];
     }
-    [tableView reloadData];
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
 }
 
-- (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string {
-   NSString *newString = [textField.text stringByReplacingCharactersInRange:range withString:string];
-    if (newString.length > 100) {
-        textField.text = [newString substringToIndex:100];
-        return NO;
-    }
-    [self search:newString];
-    return YES;
+- (void)textChanged:(UITextField *)field {
+    if (!field.markedTextRange) [self search:field.text];
 }
 
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
@@ -176,29 +177,17 @@
 }
 
 - (void)search:(NSString *)string {
-    if (string.length == 0) {
+    [self.searchTask cancel];
+    if (!string.length) {
         self.searchList = self.musicList;
         [self.tableView reloadData];
         return;
     }
-    NSMutableArray *searchIds = [NSMutableArray array];
-    NSArray *musics = [MusicManager getAllMusics];
-    for (MusicModel *music in musics) {
-        NSRange nameRange = [music.name rangeOfString:string];
-        BOOL include = NO;
-        if (nameRange.length > 0) {
-            include = YES;
-        }
-        NSRange singerRange = [music.singer rangeOfString:string];
-        if (singerRange.length > 0) {
-            include = YES;
-        }
-        if (include) {
-            [searchIds addObject:music.idStr];
-        }
-    }
-    self.searchList = [searchIds copy];
-    [self.tableView reloadData];
+    kWeakself;
+    self.searchTask = [MusicManager searchIDs:self.musicList query:string completion:^(NSArray *result) {
+        weakSelf.searchList = result;
+        [weakSelf.tableView reloadData];
+    }];
 }
 
 - (void)show {
@@ -209,6 +198,9 @@
 }
 
 - (void)hide {
+    [self.searchTask cancel];
+    [self endEditing:YES];
+    self.userInteractionEnabled = NO;
     [UIView animateWithDuration:0.3 animations:^{
         self.alpha = 0;
     } completion:^(BOOL finished) {

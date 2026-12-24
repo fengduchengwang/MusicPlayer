@@ -58,27 +58,9 @@ SINGLETON_H(NetworkManager)
         showLoading:(BOOL)loading;
 
 
-- (void)getMusicListWithPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-            failure:(HttpFailureBlock)failure;
-
-- (void)getMidPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-            failure:(HttpFailureBlock)failure;
-
-- (void)getLrcWithPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-            failure:(HttpFailureBlock)failure;
++ (NSDictionary *)responseDictionary:(NSData *)data;
 
 - (void)searchPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-            failure:(HttpFailureBlock)failure;
-
-- (void)getCloudLrcWithPath:(NSString *)path
              params:(NSDictionary *)params
             success:(HttpSuccessBlock)success
             failure:(HttpFailureBlock)failure;

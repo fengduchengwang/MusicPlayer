@@ -19,11 +19,6 @@
 		3F65E05229F0EE1C00E878B1 /* SearchVC.m in Sources */ = {isa = PBXBuildFile; fileRef = 3F65E05129F0EE1C00E878B1 /* SearchVC.m */; };
 		3F65E05529F0FCD800E878B1 /* SearchCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 3F65E05429F0FCD800E878B1 /* SearchCell.m */; };
 		3F65E05929F26EDC00E878B1 /* readme.rtf in Resources */ = {isa = PBXBuildFile; fileRef = 3F65E05829F26EDC00E878B1 /* readme.rtf */; };
-		3F65E06E29F26F8D00E878B1 /* unzip.c in Sources */ = {isa = PBXBuildFile; fileRef = 3F65E06429F26F8D00E878B1 /* unzip.c */; };
-		3F65E06F29F26F8D00E878B1 /* zip.c in Sources */ = {isa = PBXBuildFile; fileRef = 3F65E06529F26F8D00E878B1 /* zip.c */; };
-		3F65E07029F26F8D00E878B1 /* ioapi.c in Sources */ = {isa = PBXBuildFile; fileRef = 3F65E06629F26F8D00E878B1 /* ioapi.c */; };
-		3F65E07129F26F8D00E878B1 /* mztools.c in Sources */ = {isa = PBXBuildFile; fileRef = 3F65E06729F26F8D00E878B1 /* mztools.c */; };
-		3F65E07229F26F8D00E878B1 /* ZipArchive.mm in Sources */ = {isa = PBXBuildFile; fileRef = 3F65E06D29F26F8D00E878B1 /* ZipArchive.mm */; };
 		3F65E07529F26FE600E878B1 /* FileManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 3F65E07429F26FE600E878B1 /* FileManager.m */; };
 		3F8BE17929F513C400D16051 /* HeaderView.m in Sources */ = {isa = PBXBuildFile; fileRef = 3F8BE17829F513C400D16051 /* HeaderView.m */; };
 		3F8BE17B29F5159E00D16051 /* header.png in Resources */ = {isa = PBXBuildFile; fileRef = 3F8BE17A29F5159E00D16051 /* header.png */; };
@@ -81,6 +76,7 @@
 		3FB2777829FB9FCE00F3C713 /* EditSongListAlert.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FB2777729FB9FCE00F3C713 /* EditSongListAlert.m */; };
 		3FC198F229C9C05F000E0252 /* MusicModel.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FC198C229C9C05E000E0252 /* MusicModel.m */; };
 		3FC198F329C9C05F000E0252 /* LrcLine.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FC198C329C9C05E000E0252 /* LrcLine.m */; };
+		BEAC88D03EEC42118883AE23 /* LrcClient.m in Sources */ = {isa = PBXBuildFile; fileRef = BEAC88D03EEC42118883AE21 /* LrcClient.m */; };
 		3FC1990329C9C05F000E0252 /* LrcView.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FC198EF29C9C05E000E0252 /* LrcView.m */; };
 		3FC1990429C9C05F000E0252 /* LrcCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FC198F029C9C05E000E0252 /* LrcCell.m */; };
 		3FC1990529C9C05F000E0252 /* MusicListCell.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FC198F129C9C05E000E0252 /* MusicListCell.m */; };
@@ -106,6 +102,9 @@
 		3FFAF71C29642DA800A467E6 /* JYConfiguration.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FFAF6FA29642DA800A467E6 /* JYConfiguration.m */; };
 		3FFAF71D29642DA800A467E6 /* JYPageControl.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FFAF6FD29642DA800A467E6 /* JYPageControl.m */; };
 		A3FEC3E416A96C05ECD0D2A2 /* Pods_Ours.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8880071F83BE50CA8D663202 /* Pods_Ours.framework */; };
+		BEAC88D03EEC42118883AE01 /* MusicManager+Artwork.m in Sources */ = {isa = PBXBuildFile; fileRef = BEAC88D03EEC42118883AE02 /* MusicManager+Artwork.m */; };
+		BFAAEEE1DBB3E6E1996488CB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B4EF85E4ED960C639FA03E4 /* Foundation.framework */; };
+		CF06DFA2B6CD7509A1A18C61 /* PlayerTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 37AF65B22EA5D70E19126F92 /* PlayerTests.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -115,6 +114,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 3F3F6E7129D4502F0037197F;
 			remoteInfo = share;
+		};
+		CD932EC579E47A6FA9C00139 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3F9F33012963F99F0091B8E5 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3F9F33082963F99F0091B8E5;
+			remoteInfo = Ours;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -133,6 +139,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0B0FF8C035B7DAA48A938F7B /* PlayerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PlayerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1B4EF85E4ED960C639FA03E4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		37AF65B22EA5D70E19126F92 /* PlayerTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PlayerTests.m; sourceTree = "<group>"; };
 		3F062EAF29E5051500AB50EF /* NormalAlert.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = NormalAlert.m; sourceTree = "<group>"; };
 		3F062EB029E5051600AB50EF /* NormalAlert.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NormalAlert.h; sourceTree = "<group>"; };
 		3F1FFAF42967BBF1005FCC60 /* UserModel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = UserModel.h; sourceTree = "<group>"; };
@@ -278,7 +287,9 @@
 		3FB2777729FB9FCE00F3C713 /* EditSongListAlert.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EditSongListAlert.m; sourceTree = "<group>"; };
 		3FC198C229C9C05E000E0252 /* MusicModel.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MusicModel.m; sourceTree = "<group>"; };
 		3FC198C329C9C05E000E0252 /* LrcLine.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = LrcLine.m; sourceTree = "<group>"; };
+		BEAC88D03EEC42118883AE21 /* LrcClient.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = LrcClient.m; sourceTree = "<group>"; };
 		3FC198C429C9C05E000E0252 /* LrcLine.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LrcLine.h; sourceTree = "<group>"; };
+		BEAC88D03EEC42118883AE22 /* LrcClient.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LrcClient.h; sourceTree = "<group>"; };
 		3FC198C529C9C05E000E0252 /* MusicModel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MusicModel.h; sourceTree = "<group>"; };
 		3FC198EC29C9C05E000E0252 /* LrcView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LrcView.h; sourceTree = "<group>"; };
 		3FC198ED29C9C05E000E0252 /* LrcCell.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LrcCell.h; sourceTree = "<group>"; };
@@ -327,6 +338,7 @@
 		3FFAF70529642DA800A467E6 /* ThirdTool.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ThirdTool.h; sourceTree = "<group>"; };
 		7C5C7B1599E0C91453BB33BB /* Pods-Ours.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Ours.debug.xcconfig"; path = "Target Support Files/Pods-Ours/Pods-Ours.debug.xcconfig"; sourceTree = "<group>"; };
 		8880071F83BE50CA8D663202 /* Pods_Ours.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Ours.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		BEAC88D03EEC42118883AE02 /* MusicManager+Artwork.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "MusicManager+Artwork.m"; sourceTree = "<group>"; };
 		F8CA9AC3D0C7949FC48C14A5 /* Pods-Ours.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Ours.release.xcconfig"; path = "Target Support Files/Pods-Ours/Pods-Ours.release.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -346,9 +358,25 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A6DAF9D3CAAC4E96C82934E6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BFAAEEE1DBB3E6E1996488CB /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		27AF25365239DF764B994858 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				1B4EF85E4ED960C639FA03E4 /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
 		3F1FFB002968018C005FCC60 /* User */ = {
 			isa = PBXGroup;
 			children = (
@@ -456,6 +484,7 @@
 				3F9F330A2963F99F0091B8E5 /* Products */,
 				D5068BA8BA5E091297F1035D /* Pods */,
 				6FBED8AEEEF0DE51BF41C05F /* Frameworks */,
+				9A8B618413C7329A455C19F5 /* PlayerTests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -464,6 +493,7 @@
 			children = (
 				3F9F33092963F99F0091B8E5 /* Ours.app */,
 				3F3F6E7229D4502F0037197F /* share.appex */,
+				0B0FF8C035B7DAA48A938F7B /* PlayerTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -509,6 +539,7 @@
 			children = (
 				3F3F6E8629D588F30037197F /* MusicManager.h */,
 				3F3F6E8729D588F30037197F /* MusicManager.m */,
+				BEAC88D03EEC42118883AE02 /* MusicManager+Artwork.m */,
 				3F9F333A2963FD3F0091B8E5 /* ApiDefineManager.h */,
 				3F9F33322963FD3F0091B8E5 /* DefineManager.h */,
 				3F9F33422963FD3F0091B8E5 /* PageDefineManager.h */,
@@ -706,7 +737,9 @@
 				3FC198ED29C9C05E000E0252 /* LrcCell.h */,
 				3FC198F029C9C05E000E0252 /* LrcCell.m */,
 				3FC198C429C9C05E000E0252 /* LrcLine.h */,
+				BEAC88D03EEC42118883AE22 /* LrcClient.h */,
 				3FC198C329C9C05E000E0252 /* LrcLine.m */,
+				BEAC88D03EEC42118883AE21 /* LrcClient.m */,
 				3FC198EC29C9C05E000E0252 /* LrcView.h */,
 				3FC198EF29C9C05E000E0252 /* LrcView.m */,
 				3FF83AFA2A1F6D0400ECF613 /* HaoLabel.h */,
@@ -761,8 +794,18 @@
 			isa = PBXGroup;
 			children = (
 				8880071F83BE50CA8D663202 /* Pods_Ours.framework */,
+				27AF25365239DF764B994858 /* iOS */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		9A8B618413C7329A455C19F5 /* PlayerTests */ = {
+			isa = PBXGroup;
+			children = (
+				37AF65B22EA5D70E19126F92 /* PlayerTests.m */,
+			);
+			name = PlayerTests;
+			path = PlayerTests;
 			sourceTree = "<group>";
 		};
 		D5068BA8BA5E091297F1035D /* Pods */ = {
@@ -815,6 +858,24 @@
 			productReference = 3F9F33092963F99F0091B8E5 /* Ours.app */;
 			productType = "com.apple.product-type.application";
 		};
+		466960973F5EA9FA2658A4F8 /* PlayerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2558A98E422CDE59EEF3D4D1 /* Build configuration list for PBXNativeTarget "PlayerTests" */;
+			buildPhases = (
+				1E31F833153C786A807ECF65 /* Sources */,
+				A6DAF9D3CAAC4E96C82934E6 /* Frameworks */,
+				355A0CF85D43FB9942A75306 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8FE577CB7E487457B580FFD0 /* PBXTargetDependency */,
+			);
+			name = PlayerTests;
+			productName = PlayerTests;
+			productReference = 0B0FF8C035B7DAA48A938F7B /* PlayerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -847,11 +908,19 @@
 			targets = (
 				3F9F33082963F99F0091B8E5 /* Ours */,
 				3F3F6E7129D4502F0037197F /* share */,
+				466960973F5EA9FA2658A4F8 /* PlayerTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		355A0CF85D43FB9942A75306 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3F3F6E7029D4502F0037197F /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -923,6 +992,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		1E31F833153C786A807ECF65 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CF06DFA2B6CD7509A1A18C61 /* PlayerTests.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3F3F6E6E29D4502F0037197F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -942,7 +1019,6 @@
 				3F8BE1B729FA7E0400D16051 /* CustomListVC.m in Sources */,
 				3F9F33592963FD3F0091B8E5 /* CacheManager.m in Sources */,
 				3FFAF71D29642DA800A467E6 /* JYPageControl.m in Sources */,
-				3F65E07129F26F8D00E878B1 /* mztools.c in Sources */,
 				3FF83AFC2A1F6D0400ECF613 /* HaoLabel.m in Sources */,
 				3FC1990429C9C05F000E0252 /* LrcCell.m in Sources */,
 				3F9F33D4296402BC0091B8E5 /* BaseHtmlVC.m in Sources */,
@@ -952,7 +1028,6 @@
 				3F8BE17E29F5341900D16051 /* UIImageView+Broken.m in Sources */,
 				3F8BE1BA29FA7F1A00D16051 /* SingerMusicListVC.m in Sources */,
 				3F65E05229F0EE1C00E878B1 /* SearchVC.m in Sources */,
-				3F65E07229F26F8D00E878B1 /* ZipArchive.mm in Sources */,
 				3F9F33BF296401120091B8E5 /* FunctionModel.m in Sources */,
 				3F8BE18E29F779A800D16051 /* ListView.m in Sources */,
 				3F9F33D2296402BC0091B8E5 /* BaseTabBarController.m in Sources */,
@@ -961,6 +1036,7 @@
 				3F9F33AD296401120091B8E5 /* PreviewImage.m in Sources */,
 				3F8BE17929F513C400D16051 /* HeaderView.m in Sources */,
 				3F3F6E8829D588F30037197F /* MusicManager.m in Sources */,
+				BEAC88D03EEC42118883AE01 /* MusicManager+Artwork.m in Sources */,
 				3FFAF71A29642DA800A467E6 /* JYBanner.m in Sources */,
 				3F9F33B8296401120091B8E5 /* TabSelectView.m in Sources */,
 				3F9F33602963FD3F0091B8E5 /* PhotoManager.m in Sources */,
@@ -976,6 +1052,7 @@
 				3F9F33D3296402BC0091B8E5 /* BaseWebVC.m in Sources */,
 				3FC1990529C9C05F000E0252 /* MusicListCell.m in Sources */,
 				3FC198F329C9C05F000E0252 /* LrcLine.m in Sources */,
+				BEAC88D03EEC42118883AE23 /* LrcClient.m in Sources */,
 				3F9F33B0296401120091B8E5 /* ADView.m in Sources */,
 				3F9F33B2296401120091B8E5 /* FunctionView.m in Sources */,
 				3F65E07529F26FE600E878B1 /* FileManager.m in Sources */,
@@ -993,7 +1070,6 @@
 				3F8BE1B329FA6BC500D16051 /* SingerListCell.m in Sources */,
 				3F8BE18129F633F000D16051 /* UserVC.m in Sources */,
 				3FC198F229C9C05F000E0252 /* MusicModel.m in Sources */,
-				3F65E06E29F26F8D00E878B1 /* unzip.c in Sources */,
 				3F9F330E2963F99F0091B8E5 /* AppDelegate.m in Sources */,
 				3FD2699129DBD55000CF68DC /* AddLrcCell.m in Sources */,
 				3F9F33D0296402BC0091B8E5 /* BaseViewController.m in Sources */,
@@ -1006,9 +1082,7 @@
 				3FFAF70829642DA800A467E6 /* PhotoBrowserImage.m in Sources */,
 				3FC1990329C9C05F000E0252 /* LrcView.m in Sources */,
 				3F9F33C0296401120091B8E5 /* LocationModel.m in Sources */,
-				3F65E07029F26F8D00E878B1 /* ioapi.c in Sources */,
 				3F8BE1B029FA6A8700D16051 /* SingerListVC.m in Sources */,
-				3F65E06F29F26F8D00E878B1 /* zip.c in Sources */,
 				3F9F33582963FD3F0091B8E5 /* JSManager.m in Sources */,
 				3F9F335A2963FD3F0091B8E5 /* AppManager.m in Sources */,
 				3F1FFAF92967BF21005FCC60 /* StatusModel.m in Sources */,
@@ -1029,6 +1103,12 @@
 			isa = PBXTargetDependency;
 			target = 3F3F6E7129D4502F0037197F /* share */;
 			targetProxy = 3F3F6E7B29D4502F0037197F /* PBXContainerItemProxy */;
+		};
+		8FE577CB7E487457B580FFD0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Ours;
+			target = 3F9F33082963F99F0091B8E5 /* Ours */;
+			targetProxy = CD932EC579E47A6FA9C00139 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1294,9 +1374,63 @@
 			};
 			name = Release;
 		};
+		4B3428B889022635FFBC1D0A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				DEVELOPMENT_TEAM = 55TH65W62V;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Ours/**",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				PRODUCT_BUNDLE_IDENTIFIER = test.player.1.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ours.app/Ours";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		D952F0EF2018D6CEE5C36E9E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				DEVELOPMENT_TEAM = 55TH65W62V;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Ours/**",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				PRODUCT_BUNDLE_IDENTIFIER = test.player.1.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ours.app/Ours";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		2558A98E422CDE59EEF3D4D1 /* Build configuration list for PBXNativeTarget "PlayerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B3428B889022635FFBC1D0A /* Release */,
+				D952F0EF2018D6CEE5C36E9E /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		3F3F6E7E29D4502F0037197F /* Build configuration list for PBXNativeTarget "share" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

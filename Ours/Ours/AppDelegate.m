@@ -26,9 +26,12 @@
 - (void)remoteControlReceivedWithEvent:(UIEvent *)event {
     switch (event.subtype) {
         case UIEventSubtypeRemoteControlPlay:
-            [PlayVC playOrPause];
+            [PlayVC resume];
             break;
         case UIEventSubtypeRemoteControlPause:
+            [PlayVC pause];
+            break;
+        case UIEventSubtypeRemoteControlTogglePlayPause:
             [PlayVC playOrPause];
             break;
         case UIEventSubtypeRemoteControlNextTrack:
@@ -74,6 +77,10 @@
  *  程序进入后台，应该是要继续播放
  *
  */
+- (void)sceneDidBecomeActive:(UIScene *)scene {
+    [MusicManager shareMusic];
+}
+
 - (void)sceneDidEnterBackground:(UIScene *)scene {
     UIApplication *application = UIApplication.sharedApplication;
     UIBackgroundTaskIdentifier taskID = [application beginBackgroundTaskWithExpirationHandler:^{

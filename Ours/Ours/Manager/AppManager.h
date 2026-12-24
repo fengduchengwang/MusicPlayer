@@ -27,7 +27,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSString *musicPath;
 @property (nonatomic, strong) NSString *lrcPath;
 @property (nonatomic, strong) SuspendView *ball;
-@property (nonatomic, assign) BOOL willStop;
 SINGLETON_H(AppManager)
 
 @end

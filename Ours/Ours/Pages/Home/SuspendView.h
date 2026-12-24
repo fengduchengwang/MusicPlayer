@@ -13,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) ReturnNoneBlock clickBlock;
 - (id)initWithFrame:(CGRect)frame;
 - (void)setPlayStatus:(BOOL)isPlaying;
-- (void)setPlaySinger:(NSString *)musicId;
+- (void)setPlaySinger:(nullable NSString *)musicId;
 @end
 
 NS_ASSUME_NONNULL_END

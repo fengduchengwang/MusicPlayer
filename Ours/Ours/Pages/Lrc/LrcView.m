@@ -6,65 +6,67 @@
 //
 
 #import "LrcView.h"
+#import "LrcClient.h"
 #import "LrcCell.h"
 #import "NormalAlert.h"
 #import "PlayerVC.h"
-#import "HaoLabel.h"
 
 @interface LrcView () <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, weak) UITableView *tableView;
 @property (nonatomic, strong) NSMutableArray *lrcLines;
-@property (nonatomic, assign) int currentIndex;
+@property (nonatomic, assign) NSInteger currentIndex;
+@property (nonatomic, assign) NSUInteger loadGeneration;
 @property (nonatomic, strong) NormalAlert *lrcAlert;
 @property (nonatomic, strong) UIButton *addlrcBtn;
-@property (nonatomic, strong) NSMutableArray *lrcList;
+@property (nonatomic, strong) LrcClient *client;
+@property (nonatomic, copy) NSString *searchID;
+@property (nonatomic, copy) NSArray<LrcMatch *> *matches;
+@property (nonatomic, weak) UISegmentedControl *sourcePicker;
+@property (nonatomic, weak) UIScrollView *results;
+@property (nonatomic, weak) UILabel *statusLabel;
 @end
 
 @implementation LrcView
 
-- (NSMutableArray *)lrcLines {
-    if (_lrcLines == nil) {
-        _lrcLines = [LrcLine lrcLinesWithFileName:self.fileName];
-    }
-    return _lrcLines;
-}
-
 - (void)setFileName:(NSString *)fileName {
     _fileName = [fileName copy];
-    [_lrcLines removeAllObjects];
-    _lrcLines = nil;
+    NSUInteger generation = ++self.loadGeneration;
+    self.lrcLines = nil;
+    self.currentIndex = NSNotFound;
     [self.tableView reloadData];
+    [self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:NO];
+    [self cancelBtnClick];
+    if (!fileName.length) return;
+    kWeakself;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableArray *lines = [LrcLine lrcLinesWithFileName:fileName];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (weakSelf.loadGeneration != generation) return;
+            weakSelf.lrcLines = lines;
+            [weakSelf.tableView reloadData];
+            weakSelf.currentTime = weakSelf.currentTime;
+        });
+    });
 }
 
-- (void)setCurrentTime:(NSTimeInterval)currentTime {
-    if (_currentTime > currentTime) {
-        self.currentIndex = 0;
+- (void)setCurrentTime:(NSTimeInterval)time {
+    _currentTime = time;
+    NSInteger index = [LrcLine indexAtTime:time lines:self.lrcLines];
+    if (index == self.currentIndex) return;
+    NSInteger previous = self.currentIndex;
+    self.currentIndex = index;
+    if (previous != NSNotFound) {
+        [self.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:previous inSection:0]].textLabel.font = FONT(13);
     }
-    _currentTime = currentTime;
-    
-    int minute = currentTime / 60;
-    int second = (int)currentTime % 60;
-    int msecond = (currentTime - (int)currentTime) * 100;
-    NSString *currentTimeStr = [NSString stringWithFormat:@"%02d:%02d.%02d", minute, second, msecond];
-    
-    for (int i = self.currentIndex; i < self.lrcLines.count; i++) {
-        LrcLine *currentLine = self.lrcLines[i];
-        NSString *currentLineTime = currentLine.time;
-        NSString *nextLineTime = nil;
-        
-        if (i + 1 < self.lrcLines.count) {
-            LrcLine *nextLine = self.lrcLines[i + 1];
-            nextLineTime = nextLine.time;
-        }
-        
-        if (([currentTimeStr compare:currentLineTime] != NSOrderedAscending) && ([currentTimeStr compare:nextLineTime] == NSOrderedAscending) && (self.currentIndex != i)) {
-            NSArray *reloadLines = @[[NSIndexPath indexPathForItem:self.currentIndex inSection:0],
-                                     [NSIndexPath indexPathForItem:i inSection:0]];
-            self.currentIndex = i;
-            [self.tableView reloadData];
-            [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForItem:self.currentIndex inSection:0] atScrollPosition:UITableViewScrollPositionTop animated:YES];
-        }
-        
+    if (index == NSNotFound) {
+        [self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:NO];
+        return;
+    }
+    NSIndexPath *path = [NSIndexPath indexPathForRow:index inSection:0];
+    [self.tableView cellForRowAtIndexPath:path].textLabel.font = FONT_BOLD(16);
+    if (!self.tableView.dragging && !self.tableView.decelerating) {
+        [self.tableView scrollToRowAtIndexPath:path atScrollPosition:UITableViewScrollPositionMiddle
+                                     animated:previous != NSNotFound && !UIAccessibilityIsReduceMotionEnabled()];
     }
 }
 
@@ -88,9 +90,9 @@
     if (bgImage) {
         self.image = bgImage;
     }else {
-        self.image = [Tools imageWithColor:COLORA(100, 200, 250, 0.4)];
+        self.image = [Tools imageWithColor:COLOR(64, 113, 156)];
     }
-    self.contentMode = UIViewContentModeScaleToFill;
+    self.contentMode = UIViewContentModeScaleAspectFill;
     self.clipsToBounds = YES;
     UITableView *tableView = [[UITableView alloc] initWithFrame:self.bounds style:UITableViewStyleGrouped];
     tableView.delegate = self;
@@ -98,17 +100,15 @@
     tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     tableView.backgroundColor = [UIColor clearColor];
     tableView.showsVerticalScrollIndicator = NO;
+    tableView.rowHeight = UITableViewAutomaticDimension;
+    tableView.estimatedRowHeight = 44;
+    tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tableView = tableView;
     [self addSubview:tableView];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(lrcBgUpdate) name:@"LrcBgUpdateNotification" object:nil];
+    self.client = [[LrcClient alloc] initWithSession:NSURLSession.sharedSession];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(trackChanged:) name:@"MusicChanged" object:nil];
     [self addSubview:self.addlrcBtn];
-    
-    HaoLabel *label = [[HaoLabel alloc] initWithFrame:CGRectMake(LeftMargin, 300, SafeWidth, 100)];
-    label.backgroundColor = UIColor.blackColor;
-    label.font = FONT(35);
-    label.text = @"测试";
-    label.textAlignment = NSTextAlignmentCenter;
-//    [self addSubview:label];
     
 }
 
@@ -117,9 +117,10 @@
         _addlrcBtn = [UIButton buttonWithType:UIButtonTypeCustom];
         _addlrcBtn.titleLabel.font = FONT(12);
         _addlrcBtn.backgroundColor = COLORA(255, 255, 255, 0.2);
-        _addlrcBtn.frame = CGRectMake(ScreenWidth - 80, 20, 60, 24);
+        _addlrcBtn.frame = CGRectMake(ScreenWidth - 92, 16, 76, 36);
+        _addlrcBtn.accessibilityHint = @"轻点搜索，长按使用 QQ 音乐";
         [_addlrcBtn setTitle:@"搜歌词" forState:UIControlStateNormal];
-        [_addlrcBtn addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(reqLrcList2)]];
+        [_addlrcBtn addTarget:self action:@selector(searchLyrics) forControlEvents:UIControlEventTouchUpInside];
         [_addlrcBtn addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(lrcAction:)]];
         [_addlrcBtn showRadius:12];
         _addlrcBtn.layer.borderColor = UIColor.whiteColor.CGColor;
@@ -129,209 +130,176 @@
 }
 
 - (void)lrcAction:(UILongPressGestureRecognizer *)gesture {
-    if (gesture.state == UIGestureRecognizerStateBegan) {
-        [self reqLrcList];
-    }
+    if (gesture.state == UIGestureRecognizerStateBegan) [self openSearch:LrcSourceQQ];
 }
 
-//qq歌曲列表
-- (void)reqLrcList {
-    MusicModel *music = [MusicManager getMusicWithId:PlayVC.playingMusic];
-    NSString *path = StrFormat(@"https://c.y.qq.com/soso/fcgi-bin/music_search_new_platform?searchid=53806572956004615&t=1&aggr=1&cr=1&catZhida=1&lossless=0&flag_qc=0&p=1&n=20&w=%@", music.name);
-    kWeakself;
-    [Network getMusicListWithPath:path params:nil success:^(ResponseModel *responseDataModel) {
-        weakSelf.lrcList = responseDataModel.dataArr;
-        [weakSelf lrcSelectAlert];
-    } failure:^(NSError *error) {
-        [weakSelf reqLrcList2];
-    }];
+- (void)searchLyrics {
+    [self openSearch:LrcSourceCloud];
 }
 
-//网易云歌曲列表
-- (void)reqLrcList2 {
-    MusicModel *music = [MusicManager getMusicWithId:PlayVC.playingMusic];
-    NSString *path = StrFormat(@"http://music.163.com/api/search/get/web?csrf_token=hlpretag=&hlposttag=&s=%@&type=1&offset=0&total=true&limit=20", music.name);
-    kWeakself;
-    [Network searchPath:path params:nil success:^(ResponseModel *responseDataModel) {
-        weakSelf.lrcList = responseDataModel.dataArr;
-        [weakSelf lrcSelectAlert2];
-    } failure:^(NSError *error) {
-    }];
+- (void)trackChanged:(NSNotification *)note {
+    if (self.searchID && ![self.searchID isEqualToString:PlayVC.playingMusic]) [self cancelBtnClick];
 }
 
-- (void)reqSongId:(NSString *)lrcId {
-    if (lrcId.length == 0) {
-        return;
-    }
-    NSString *path = StrFormat(@"https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songid=%@&tpl=yqq_song_detail&format=jsonp&callback=getOneSongInfoCallback", lrcId);
-    kWeakself;
-    [Network getMidPath:path params:nil success:^(ResponseModel *responseDataModel) {
-        NSArray *arr = responseDataModel.dataDic[@"data"];
-        if (arr.count > 0) {
-            NSDictionary *dic = arr[0];
-            NSString *ids = dic[@"mid"];
-            [weakSelf reqLrc:ids];
-        }
-    } failure:^(NSError *error) {
-    }];
-}
-
-- (void)reqLrc:(NSString *)lrcId {
-    if (lrcId.length == 0) {
-        return;
-    }
-    NSString *path = StrFormat(@"https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=%@&format=json&nobase64=1", lrcId);
-    kWeakself;
-    [Network getLrcWithPath:path params:nil success:^(ResponseModel *responseDataModel) {
-        NSString *lrcContent = responseDataModel.dataDic[@"lyric"];
-        [MusicManager addLrcContent:lrcContent ids:PlayVC.playingMusic];
-        MusicModel *model = [MusicManager getMusicWithId:PlayVC.playingMusic];
-        weakSelf.fileName = model.lrcname;
-        [weakSelf cancelBtnClick];
-    } failure:^(NSError *error) {
-    }];
-}
-
-- (void)reqLrc2:(NSString *)lrcId {
-    if (lrcId.length == 0) {
-        return;
-    }
-    NSString *path = StrFormat(@"http://music.163.com/api/song/media?id=%@", lrcId);
-    kWeakself;
-    [Network getCloudLrcWithPath:path params:@{} success:^(ResponseModel *responseDataModel) {
-        NSString *lrcContent = responseDataModel.dataDic[@"lyric"];
-        [MusicManager addLrcContent:lrcContent ids:PlayVC.playingMusic];
-        MusicModel *model = [MusicManager getMusicWithId:PlayVC.playingMusic];
-        weakSelf.fileName = model.lrcname;
-        [weakSelf cancelBtnClick];
-    } failure:^(NSError *error) {
-        
-    }];
-}
-
-- (void)lrcSelectAlert {
-    UIView *customView = [[UIView alloc] initWithFrame:CGRectMake(32, 0, ScreenWidth - 64, 360)];
-    customView.backgroundColor = UIColor.whiteColor;
-    [customView showRadius:20];
-    
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(0, 20, customView.width, 40)];
-    title.textColor = TextBlackColor;
-    title.font = FONT_BOLD(17);
-    title.text = @"选择歌词";
-    title.textAlignment = NSTextAlignmentCenter;
-    [customView addSubview:title];
-    
-    UIScrollView *content = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 60, customView.width, 220)];
-    content.contentSize = CGSizeMake(content.width, 44*_lrcList.count);
-    [customView addSubview:content];
-    
-    for (int i = 0; i < _lrcList.count; i++) {
-        NSDictionary *dic = _lrcList[i];
-        UIButton *saveBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-        saveBtn.tag = i;
-        saveBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        saveBtn.backgroundColor = UIColor.whiteColor;
-        saveBtn.titleLabel.font = FONT(15);
-        saveBtn.frame = CGRectMake(25, 44*i, customView.width - 30, 44);
-        [saveBtn setTitle:StrFormat(@"%@-%@", NotNull(dic[@"fsong"]), NotNull(dic[@"fsinger"])) forState:UIControlStateNormal];
-        [saveBtn setTitleColor:TextBlackColor forState:UIControlStateNormal];
-        [saveBtn addTarget:self action:@selector(lrcSelect:) forControlEvents:UIControlEventTouchUpInside];
-        [content addSubview:saveBtn];
-    }
-    
-    UIButton *bottomBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    bottomBtn.backgroundColor = MainColor;
-    bottomBtn.titleLabel.font = FONT(17);
-    bottomBtn.frame = CGRectMake(50, 300, customView.width - 100, 44);
-    [bottomBtn setTitle:@"取消" forState:UIControlStateNormal];
-    [bottomBtn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    [bottomBtn addTarget:self action:@selector(cancelBtnClick) forControlEvents:UIControlEventTouchUpInside];
-    [bottomBtn showRadius:bottomBtn.height/2];
-    [customView addSubview:bottomBtn];
-    
-    [_lrcAlert hide];
-    _lrcAlert = [[NormalAlert alloc] initWithCustomView:customView];
-    [_lrcAlert show];
-}
-
-- (void)lrcSelectAlert2 {
-    UIView *customView = [[UIView alloc] initWithFrame:CGRectMake(32, 0, ScreenWidth - 64, 360)];
-    customView.backgroundColor = UIColor.whiteColor;
-    [customView showRadius:20];
-    
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(0, 20, customView.width, 40)];
-    title.textColor = TextBlackColor;
-    title.font = FONT_BOLD(17);
-    title.text = @"选择歌词";
-    title.textAlignment = NSTextAlignmentCenter;
-    [customView addSubview:title];
-    
-    UIScrollView *content = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 60, customView.width, 220)];
-    content.contentSize = CGSizeMake(content.width, 44*_lrcList.count);
-    [customView addSubview:content];
-    
-    for (int i = 0; i < _lrcList.count; i++) {
-        NSDictionary *dic = _lrcList[i];
-        UIButton *saveBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-        saveBtn.tag = i;
-        saveBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-        saveBtn.backgroundColor = UIColor.whiteColor;
-        saveBtn.titleLabel.font = FONT(15);
-        saveBtn.frame = CGRectMake(25, 44*i, customView.width - 30, 44);
-        NSArray *arr = dic[@"artists"];
-        NSString *singer = @"";
-        if (arr.count > 0) {
-            NSDictionary *artist = arr[0];
-            singer = artist[@"name"];
-        }
-        [saveBtn setTitle:StrFormat(@"%@-%@", NotNull(dic[@"name"]), NotNull(singer)) forState:UIControlStateNormal];
-        [saveBtn setTitleColor:TextBlackColor forState:UIControlStateNormal];
-        [saveBtn addTarget:self action:@selector(lrcSelect2:) forControlEvents:UIControlEventTouchUpInside];
-        [content addSubview:saveBtn];
-    }
-    
-    UIButton *bottomBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    bottomBtn.backgroundColor = MainColor;
-    bottomBtn.titleLabel.font = FONT(17);
-    bottomBtn.frame = CGRectMake(50, 300, customView.width - 100, 44);
-    [bottomBtn setTitle:@"取消" forState:UIControlStateNormal];
-    [bottomBtn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    [bottomBtn addTarget:self action:@selector(cancelBtnClick) forControlEvents:UIControlEventTouchUpInside];
-    [bottomBtn showRadius:bottomBtn.height/2];
-    [customView addSubview:bottomBtn];
-    
-    [_lrcAlert hide];
-    _lrcAlert = [[NormalAlert alloc] initWithCustomView:customView];
-    [_lrcAlert show];
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (!self.window) [self cancelBtnClick];
 }
 
 - (void)cancelBtnClick {
-    [_lrcAlert hide];
+    [self.client cancel];
+    self.searchID = nil;
+    self.matches = nil;
+    [self.lrcAlert hide];
+    self.lrcAlert = nil;
 }
 
-- (void)lrcSelect:(UIButton *)sender {
-    NSDictionary *dic = _lrcList[sender.tag];
-    NSString *strf = dic[@"f"];
-    NSArray *arr = [strf componentsSeparatedByString:@"|"];
-    if (arr.count > 0) {
-        NSString *ids = arr[0];
-        [self reqSongId:ids];
+- (void)openSearch:(LrcSource)source {
+    if (self.lrcAlert) return;
+    NSString *musicID = PlayVC.playingMusic;
+    MusicModel *music = [MusicManager getMusicWithId:musicID];
+    NSString *title = [music.name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!title.length) { [Tools showToast:@"请先选择有歌名的歌曲"]; return; }
+    self.searchID = musicID;
+    CGFloat width = MIN(420, ScreenWidth - 48);
+    CGFloat height = MIN(456, ScreenHeight - 80);
+    UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, height)];
+    panel.backgroundColor = UIColor.systemBackgroundColor;
+    [panel showRadius:20];
+    UILabel *heading = [[UILabel alloc] initWithFrame:CGRectMake(18, 14, width - 36, 30)];
+    heading.textAlignment = NSTextAlignmentCenter;
+    heading.font = FONT_BOLD(17);
+    heading.text = [NSString stringWithFormat:@"选择歌词 · %@", title];
+    [panel addSubview:heading];
+
+    UISegmentedControl *picker = [[UISegmentedControl alloc] initWithItems:@[@"网易云", @"QQ 音乐", @"LRCLIB"]];
+    picker.frame = CGRectMake(16, 54, width - 32, 34);
+    [picker addTarget:self action:@selector(sourceChanged:) forControlEvents:UIControlEventValueChanged];
+    [panel addSubview:picker];
+    self.sourcePicker = picker;
+
+    UILabel *status = [[UILabel alloc] initWithFrame:CGRectMake(12, 88, width - 24, 38)];
+    status.font = FONT(12);
+    status.textColor = UIColor.secondaryLabelColor;
+    status.textAlignment = NSTextAlignmentCenter;
+    status.numberOfLines = 2;
+    [panel addSubview:status];
+    self.statusLabel = status;
+    UIScrollView *results = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 126, width, height - 194)];
+    [panel addSubview:results];
+    self.results = results;
+
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
+    cancel.frame = CGRectMake(20, height - 58, width - 40, 44);
+    cancel.backgroundColor = MainColor;
+    cancel.titleLabel.font = FONT_BOLD(16);
+    [cancel setTitle:@"取消" forState:UIControlStateNormal];
+    [cancel setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [cancel addTarget:self action:@selector(cancelBtnClick) forControlEvents:UIControlEventTouchUpInside];
+    [cancel showRadius:14];
+    [panel addSubview:cancel];
+
+    self.lrcAlert = [[NormalAlert alloc] initWithCustomView:panel];
+    [self.lrcAlert show];
+    [self searchTitle:title source:source fallback:YES];
+}
+
+- (void)sourceChanged:(UISegmentedControl *)sender {
+    MusicModel *music = [MusicManager getMusicWithId:self.searchID];
+    if (!music.name.length) { [self cancelBtnClick]; return; }
+    [self searchTitle:music.name source:sender.selectedSegmentIndex fallback:NO];
+}
+
+- (void)searchTitle:(NSString *)title source:(LrcSource)source fallback:(BOOL)fallback {
+    self.sourcePicker.selectedSegmentIndex = source;
+    self.statusLabel.text = @"正在搜索…";
+    [self showMatches:@[]];
+    kWeakself;
+    [self.client search:title source:source completion:^(NSArray<LrcMatch *> *matches, NSError *error) {
+        LrcView *view = weakSelf;
+        if (!view.window || ![view.searchID isEqualToString:PlayVC.playingMusic]) return;
+        if (error.code == NSURLErrorNotConnectedToInternet) {
+            view.statusLabel.text = @"网络未连接，请联网后重试";
+            return;
+        }
+        if (!matches.count && fallback && source != LrcSourceLibrary) {
+            [view searchTitle:title source:LrcSourceLibrary fallback:NO];
+            return;
+        }
+        if (error) {
+            view.statusLabel.text = error.localizedDescription;
+            return;
+        }
+        view.statusLabel.text = matches.count ? @"选择与当前歌曲匹配的版本" : @"未找到歌词，试试其他来源";
+        NSString *artist = [MusicManager getMusicWithId:view.searchID].singer;
+        NSInteger (^rank)(LrcMatch *) = ^NSInteger(LrcMatch *match) {
+            NSInteger score = [match.title localizedCaseInsensitiveCompare:title] == NSOrderedSame ? 4 : 0;
+            if (artist.length && [match.artist localizedStandardContainsString:artist]) score += 2;
+            return score + (match.synced ? 1 : 0);
+        };
+        NSArray *ordered = [matches sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(LrcMatch *a, LrcMatch *b) {
+            return [@(rank(b)) compare:@(rank(a))];
+        }];
+        [view showMatches:ordered];
+    }];
+}
+
+- (void)showMatches:(NSArray<LrcMatch *> *)matches {
+    self.matches = matches;
+    UIScrollView *scroll = self.results;
+    for (UIView *child in scroll.subviews) if ([child isKindOfClass:UIButton.class]) [child removeFromSuperview];
+    scroll.userInteractionEnabled = YES;
+    scroll.contentOffset = CGPointZero;
+    scroll.contentSize = CGSizeMake(scroll.width, matches.count * 54);
+    for (NSUInteger i = 0; i < matches.count; i++) {
+        LrcMatch *match = matches[i];
+        UIButton *option = [UIButton buttonWithType:UIButtonTypeSystem];
+        option.tag = i;
+        option.frame = CGRectMake(18, i * 54, scroll.width - 36, 54);
+        option.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        option.titleLabel.font = FONT(15);
+        option.titleLabel.numberOfLines = 2;
+        option.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        NSString *kind = match.source == LrcSourceLibrary ? (match.synced ? @" · 同步" : @" · 纯文本") : @"";
+        NSString *artist = match.artist.length ? match.artist : @"未知歌手";
+        NSString *label = [NSString stringWithFormat:@"%@\n%@%@", match.title, artist, kind];
+        NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:label
+            attributes:@{NSFontAttributeName:FONT_BOLD(15), NSForegroundColorAttributeName:UIColor.labelColor}];
+        [attributed addAttributes:@{NSFontAttributeName:FONT(13), NSForegroundColorAttributeName:UIColor.secondaryLabelColor}
+                           range:NSMakeRange(match.title.length + 1, artist.length + kind.length)];
+        [option setAttributedTitle:attributed forState:UIControlStateNormal];
+        option.accessibilityLabel = label;
+        [option addTarget:self action:@selector(selectMatch:) forControlEvents:UIControlEventTouchUpInside];
+        [scroll addSubview:option];
     }
 }
 
-- (void)lrcSelect2:(UIButton *)sender {
-    NSDictionary *dic = _lrcList[sender.tag];
-    NSString *idString = [dic[@"id"] stringValue];
-    [self reqLrc2:idString];
+- (void)selectMatch:(UIButton *)button {
+    if ((NSUInteger)button.tag >= self.matches.count || !self.results.userInteractionEnabled) return;
+    NSString *target = self.searchID;
+    if (![target isEqualToString:PlayVC.playingMusic]) { [self cancelBtnClick]; return; }
+    self.results.userInteractionEnabled = NO;
+    self.statusLabel.text = @"正在获取歌词…";
+    kWeakself;
+    [self.client fetchText:self.matches[button.tag] completion:^(NSString *text, NSError *error) {
+        LrcView *view = weakSelf;
+        if (!view.window || ![target isEqualToString:view.searchID] || ![target isEqualToString:PlayVC.playingMusic]) return;
+        view.results.userInteractionEnabled = YES;
+        if (error || !text.length || ![LrcLine parse:text].count) {
+            view.statusLabel.text = error.localizedDescription ?: @"该版本暂无歌词，请选择其他版本";
+            return;
+        }
+        if ([MusicManager addLrcContent:text ids:target]) [view cancelBtnClick];
+        else view.statusLabel.text = @"保存失败，请重试";
+    }];
 }
-
 
 - (void)lrcBgUpdate {
     UIImage *bgImage = [CacheManager objectForKey:@"LrcBgImage"];
     if (bgImage) {
         self.image = bgImage;
     }else {
-        self.image = [Tools imageWithColor:COLORA(100, 200, 250, 0.4)];
+        self.image = [Tools imageWithColor:COLOR(64, 113, 156)];
     }
 }
 
@@ -340,6 +308,9 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    NSString *message = self.fileName.length ? @"暂无可显示的歌词" : @"暂无歌词\n可从首页导入 LRC 文件";
+    [Tools setEmptyMessage:self.lrcLines.count ? nil : message table:tableView];
+    if ([tableView.backgroundView isKindOfClass:UILabel.class]) ((UILabel *)tableView.backgroundView).textColor = UIColor.whiteColor;
     return self.lrcLines.count;
 }
 

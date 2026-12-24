@@ -20,6 +20,7 @@ typedef void (^ReturnObjectBlock)(id object);
 typedef void (^ReturnErrorBlock)(NSError *error);
 
 @interface Tools : NSObject
++ (void)setEmptyMessage:(NSString *)message table:(UITableView *)table;
 //根据十六进制生成颜色
 + (UIColor*) getUIColorWithHex:(int)rgbValue;
 //根据颜色生成图片

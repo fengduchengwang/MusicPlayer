@@ -10,7 +10,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface SignModel : NSObject <NSCoding>
+@interface SignModel : NSObject <NSSecureCoding>
 
 //token
 @property (nonatomic, copy) NSString *token;

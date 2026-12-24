@@ -90,6 +90,12 @@
 }
 
 - (void)saveAction {
+    if (![_name.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
+        [Tools showToast:@"请输入歌曲名称"];
+        [_name becomeFirstResponder];
+        return;
+    }
+    self.userInteractionEnabled = NO;
     _info[@"singer"] = _singer.text;
     _info[@"name"] = _name.text;
     if (self.saveBlock) {

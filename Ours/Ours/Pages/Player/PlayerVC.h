@@ -12,24 +12,17 @@ NS_ASSUME_NONNULL_BEGIN
 #define PlayVC    [PlayerVC sharedPlayerVC]
 
 @interface PlayerVC : BaseViewController
-/**
- *  当前播放列表
- */
-@property (nonatomic, copy) NSArray *musicIds;
-/**
- *  当前播放
- */
-@property (nonatomic, strong) NSString *playingMusic;
-/**
- *  播放入口
- */
-@property (nonatomic, strong) NSString *from;
-/**
- *  是否正在播放
- */
-@property (nonatomic, assign) BOOL isPlaying;
+@property (nonatomic, copy, readonly) NSArray<NSString *> *musicIds;
+@property (nonatomic, copy, readonly, nullable) NSString *playingMusic;
+@property (nonatomic, copy, readonly) NSString *from;
+@property (nonatomic, assign, readonly) BOOL isPlaying;
+@property (nonatomic, strong, nullable) NSDate *sleepDeadline;
 
 SINGLETON_H(PlayerVC)
+- (void)restoreQueue;
+- (void)selectTrack:(NSString *)musicID queue:(NSArray *)ids source:(NSString *)source name:(nullable NSString *)name;
+- (void)resume;
+- (void)pause;
 //播放暂停
 - (void)playOrPause;
 //下一曲

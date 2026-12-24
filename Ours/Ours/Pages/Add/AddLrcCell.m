@@ -43,6 +43,7 @@
         [self addSubview:_singer];
         
         _selecttion = [UIButton buttonWithType:UIButtonTypeCustom];
+        _selecttion.userInteractionEnabled = NO;
         _selecttion.frame = CGRectMake(ScreenWidth - 45, 20, 30, 30);
         [_selecttion setImage:ImageWithName(@"ic_msg_unselected") forState:UIControlStateNormal];
         [_selecttion setImage:ImageWithName(@"ic_msg_selected") forState:UIControlStateSelected];

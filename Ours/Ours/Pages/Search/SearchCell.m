@@ -58,7 +58,8 @@
     _index.text = StrFormat(@"%@.", @(index + 1));
     _name.text = NotNull(dic[@"name"]);
     NSArray *artists = dic[@"artists"];
-    if (artists.count > 0) {
+    _singer.text = @"";
+    if ([artists isKindOfClass:NSArray.class] && [artists.firstObject isKindOfClass:NSDictionary.class]) {
         NSDictionary *artDic = artists[0];
         _singer.text = NotNull(artDic[@"name"]);
     }

@@ -73,9 +73,7 @@
 }
 
 - (void)saveAction {
-    if (_name.text.length == 0) {
-        return;
-    }
+    if (!_name.text.length) { [Tools showToast:@"请输入歌单名称"]; return; }
     BOOL success = NO;
     if (_oldName.length > 0) {
         success = [MusicManager renameSongList:_oldName newName:_name.text];
@@ -83,6 +81,8 @@
         success = [MusicManager newSongList:_name.text];
     }
     if (success) {
+        self.userInteractionEnabled = NO;
+        if (!_oldName.length && self.created) self.created([_name.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]);
         [self hide];
     }
 }
