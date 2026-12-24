@@ -92,6 +92,7 @@ SINGLETON_M(PlayerVC)
         _mode = (mode >= 0 && mode <= 2) ? mode : 0;
         _musicIds = @[];
         _from = @"Home";
+        [self registerRemoteCommands];
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         [center addObserver:self selector:@selector(interruption:) name:AVAudioSessionInterruptionNotification object:nil];
         [center addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
@@ -104,6 +105,53 @@ SINGLETON_M(PlayerVC)
         [center addObserver:self selector:@selector(stopTimer) name:UIApplicationDidEnterBackgroundNotification object:nil];
     }
     return self;
+}
+
+// 播放器是单例。锁屏、控制中心和耳机共用这组指令，切歌时不重复注册。
+- (void)registerRemoteCommands {
+    MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
+    for (MPRemoteCommand *command in @[center.playCommand, center.pauseCommand, center.togglePlayPauseCommand,
+                                       center.previousTrackCommand, center.nextTrackCommand, center.changePlaybackPositionCommand]) {
+        [command addTarget:self action:@selector(handleRemoteCommand:)];
+    }
+    center.changePlaybackPositionCommand.enabled = NO;
+}
+
+- (BOOL)canSeek {
+    NSTimeInterval duration = self.player.duration;
+    return isfinite(duration) && duration > 0;
+}
+
+- (MPRemoteCommandHandlerStatus)handleRemoteCommand:(MPRemoteCommandEvent *)event {
+    if (!NSThread.isMainThread) {
+        __block MPRemoteCommandHandlerStatus status;
+        dispatch_sync(dispatch_get_main_queue(), ^{
+            status = [self handleRemoteCommand:event];
+        });
+        return status;
+    }
+    if (!self.playingMusic.length) return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
+    MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
+    MPRemoteCommand *command = event.command;
+    if (command == center.changePlaybackPositionCommand) {
+        if (![self canSeek]) return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
+        NSTimeInterval time = ((MPChangePlaybackPositionCommandEvent *)event).positionTime;
+        if (!isfinite(time)) return MPRemoteCommandHandlerStatusCommandFailed;
+        [self seekToTime:time];
+    } else if (command == center.playCommand) {
+        [self resume];
+    } else if (command == center.pauseCommand) {
+        [self pause];
+    } else if (command == center.togglePlayPauseCommand) {
+        [self playOrPause];
+    } else if (command == center.previousTrackCommand) {
+        [self previous];
+    } else if (command == center.nextTrackCommand) {
+        [self next];
+    } else {
+        return MPRemoteCommandHandlerStatusCommandFailed;
+    }
+    return self.player ? MPRemoteCommandHandlerStatusSuccess : MPRemoteCommandHandlerStatusCommandFailed;
 }
 
 - (void)restoreQueue {
@@ -545,7 +593,7 @@ SINGLETON_M(PlayerVC)
 }
 
 - (void)seekToTime:(double)time {
-    if (!self.player || !isfinite(time)) return;
+    if (![self canSeek] || !isfinite(time)) return;
     self.player.currentTime = MIN(self.player.duration, MAX(0, time));
     if (self.visible) [self updateProgress];
     [self updateLockedScreenMusic];
@@ -628,6 +676,7 @@ SINGLETON_M(PlayerVC)
 }
 
 - (void)updateLockedScreenMusic {
+    MPRemoteCommandCenter.sharedCommandCenter.changePlaybackPositionCommand.enabled = [self canSeek];
     MPNowPlayingInfoCenter *center = MPNowPlayingInfoCenter.defaultCenter;
     if (!self.player) {
         if (center.nowPlayingInfo) center.nowPlayingInfo = nil;

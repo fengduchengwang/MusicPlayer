@@ -20,6 +20,8 @@
 @property (nonatomic, strong) UIButton *calcelBtn;
 @property (nonatomic, strong) UITextField *textView;
 @property (nonatomic, assign) BOOL isKuwo;
+@property (nonatomic, strong) UISegmentedControl *sourcePicker;
+@property (nonatomic, strong) NSURLSessionDataTask *searchTask;
 @property (nonatomic, assign) NSUInteger queryGeneration;
 @property (nonatomic, copy) NSString *emptyMessage;
 @end
@@ -29,7 +31,7 @@
 - (void)loadView {
     [super loadView];
     NSString *source = [CacheManager objectForKey:DownloadSource];
-    _isKuwo = [source isEqualToString:Kuwo];
+    _isKuwo = [source isEqual:Kuwo];
     self.emptyMessage = @"输入歌曲名或歌手名开始搜索";
     [self loadUI];
 }
@@ -38,26 +40,44 @@
     self.contentView.scrollEnabled = NO;
     self.contentView.backgroundColor = UIColor.whiteColor;
     [self.contentView addSubview:self.searchView];
+    self.sourcePicker = [[UISegmentedControl alloc] initWithItems:@[Wyy, Kuwo]];
+    self.sourcePicker.selectedSegmentIndex = self.isKuwo ? 1 : 0;
+    [self.sourcePicker addTarget:self action:@selector(changeSource) forControlEvents:UIControlEventValueChanged];
+    [self.contentView addSubview:self.sourcePicker];
     [self.contentView addSubview:self.tableView];
+    self.sourcePicker.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.sourcePicker.topAnchor constraintEqualToAnchor:self.searchView.bottomAnchor constant:12],
+        [self.sourcePicker.leadingAnchor constraintEqualToAnchor:self.searchView.leadingAnchor],
+        [self.sourcePicker.trailingAnchor constraintEqualToAnchor:self.searchView.trailingAnchor],
+        [self.tableView.topAnchor constraintEqualToAnchor:self.sourcePicker.bottomAnchor constant:8],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor]
+    ]];
 }
 
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    [_textView becomeFirstResponder];
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self.textView becomeFirstResponder];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (self.isBeingDismissed || !self.presentingViewController) [self cancelSearch];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     self.contentView.frame = self.view.bounds;
     self.contentView.contentSize = self.contentView.bounds.size;
-    CGFloat bottom = MIN(self.view.bounds.size.height, CGRectGetMinY(self.view.keyboardLayoutGuide.layoutFrame));
-    CGFloat top = self.searchView.bottom + 8;
-    self.tableView.frame = CGRectMake(0, top, self.view.bounds.size.width, MAX(0, bottom - top));
 }
 
 - (UITableView *)tableView {
     if (!_tableView) {
-        _tableView = [[UITableView alloc] initWithFrame:CGRectMake(0, NavigationBarHeight + 20, ScreenWidth, self.contentView.height - NavigationBarHeight - 20) style:UITableViewStyleGrouped];
+        _tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
+        _tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
         _tableView.backgroundColor = UIColor.whiteColor;
         _tableView.delegate = self;
         _tableView.dataSource = self;
@@ -72,12 +92,13 @@
     if (!_searchView) {
         _searchView = [[UIView alloc] initWithFrame:CGRectMake(LeftMargin, 20, SafeWidth, 40)];
         _searchView.backgroundColor = BGColor;
+        _searchView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         [_searchView showRadius:20];
         
         UIButton *searchIcon = [UIButton buttonWithType:UIButtonTypeCustom];
         searchIcon.frame = CGRectMake(0, 0, 40, 40);
         [searchIcon setImage:ImageWithName(@"ic_chatgroup_search") forState:UIControlStateNormal];
-        [searchIcon addTarget:self action:@selector(changeSource) forControlEvents:UIControlEventTouchUpInside];
+        [searchIcon addTarget:self action:@selector(submitSearch) forControlEvents:UIControlEventTouchUpInside];
         [_searchView addSubview:searchIcon];
         
         _textView = [[UITextField alloc] initWithFrame:CGRectMake(searchIcon.right, 0, _searchView.width - searchIcon.right - 60, _searchView.height)];
@@ -86,8 +107,9 @@
         _textView.inputAccessoryView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, 0)];
         _textView.delegate = self;
         [_textView addTarget:self action:@selector(textChanged:) forControlEvents:UIControlEventEditingChanged];
-        searchIcon.accessibilityLabel = @"切换搜索来源";
-        _textView.placeholder = self.isKuwo ? @"搜索酷我" : @"搜索网易云";
+        searchIcon.accessibilityLabel = @"搜索";
+        _textView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        _textView.placeholder = @"搜索歌曲或歌手";
         _textView.font = FONT(15);
         _textView.textColor = TextBlackColor;
         _textView.textAlignment = NSTextAlignmentLeft;
@@ -95,6 +117,7 @@
         [_searchView addSubview:_textView];
         
         _calcelBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+        _calcelBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
         _calcelBtn.titleLabel.font = FONT(15);
         _calcelBtn.frame = CGRectMake(_textView.right, 0, 60, 40);
         [_calcelBtn setTitleColor:MainColor forState:UIControlStateNormal];
@@ -106,54 +129,25 @@
 }
 
 - (void)changeSource {
-    NSString *source = [CacheManager objectForKey:DownloadSource];
-    if (!source) {
-        source = Wyy;
-    }
-    NSString *now = StrFormat(@"当前下载源：%@", source);
-    UIAlertController *alertVC = [UIAlertController alertControllerWithTitle:now message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    UIAlertAction *cancel = [UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
-    }];
-    UIAlertAction *wyy = [UIAlertAction actionWithTitle:Wyy style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [CacheManager saveObject:Wyy forKey:DownloadSource];
-        [Tools showToast:StrFormat(@"已切换为：%@", Wyy)];
-        self.isKuwo = NO;
-        self.textView.placeholder = self.isKuwo ? @"搜索酷我" : @"搜索网易云";
-        [self textChanged:self.textView];
-    }];
-    UIAlertAction *kuwo = [UIAlertAction actionWithTitle:Kuwo style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [CacheManager saveObject:Kuwo forKey:DownloadSource];
-        [Tools showToast:StrFormat(@"已切换为：%@", Kuwo)];
-        self.isKuwo = YES;
-        self.textView.placeholder = self.isKuwo ? @"搜索酷我" : @"搜索网易云";
-        [self textChanged:self.textView];
-    }];
-    
-    [alertVC addAction:cancel];
-    [alertVC addAction:wyy];
-    [alertVC addAction:kuwo];
-    [VC presentViewController:alertVC animated:YES completion:nil];
+    self.isKuwo = self.sourcePicker.selectedSegmentIndex == 1;
+    [CacheManager saveObject:self.isKuwo ? Kuwo : Wyy forKey:DownloadSource];
+    [self updateSearchImmediately:YES allowFallback:NO];
+}
+
+- (void)cancelSearch {
+    self.queryGeneration++;
+    [self.searchTask cancel];
+    self.searchTask = nil;
 }
 
 - (void)calcelBtnClick {
-    self.queryGeneration++;
+    [self cancelSearch];
     [self.view endEditing:YES];
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)textChanged:(UITextField *)field {
-    NSUInteger generation = ++self.queryGeneration;
-    if (field.markedTextRange) return;
-    NSString *query = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    self.playList = @[];
-    self.emptyMessage = query.length ? @"正在搜索…" : @"输入歌曲名或歌手名开始搜索";
-    [self.tableView reloadData];
-    if (!query.length) return;
-    kWeakself;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (weakSelf.queryGeneration != generation || !weakSelf.view.window) return;
-        [weakSelf search:query];
-    });
+    [self updateSearchImmediately:NO allowFallback:YES];
 }
 
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
@@ -161,31 +155,68 @@
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
-    [self.view endEditing:YES];
+    [self submitSearch];
     return YES;
 }
 
-- (void)search:(NSString *)string {
+- (void)submitSearch {
+    [self.textView unmarkText];
+    [self.view endEditing:YES];
+    if (!self.searchTask && !self.playList.count) [self updateSearchImmediately:YES allowFallback:YES];
+}
+
+- (void)updateSearchImmediately:(BOOL)immediate allowFallback:(BOOL)fallback {
+    [self cancelSearch];
     NSUInteger generation = self.queryGeneration;
-    kWeakself;
-    HttpSuccessBlock success = ^(ResponseModel *response) {
-        if (weakSelf.queryGeneration != generation) return;
-        weakSelf.playList = response.dataArr;
-        weakSelf.emptyMessage = @"没有找到匹配的歌曲";
-        [weakSelf.tableView reloadData];
-    };
-    HttpFailureBlock failure = ^(NSError *error) {
-        if (weakSelf.queryGeneration != generation) return;
-        weakSelf.emptyMessage = @"搜索失败，请检查网络后重试";
-        [weakSelf.tableView reloadData];
-    };
-    if (self.isKuwo) {
-        [Network dogSearchPath:@"http://search.kuwo.cn/r.s?ft=music&rformat=json&encoding=utf8&rn=8&callback=song&vipver=MUSIC_8.0.3.1"
-                        params:@{@"SONGNAME":string} success:success failure:failure];
-    } else {
-        [Network searchPath:@"http://music.163.com/api/search/get/web?type=1&offset=0&total=true&limit=20"
-                     params:@{@"s":string} success:success failure:failure];
+    NSString *query = [self.textView.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    BOOL ready = query.length && !self.textView.markedTextRange;
+    self.playList = @[];
+    self.emptyMessage = ready ? @"正在搜索…" : @"输入歌曲名或歌手名开始搜索";
+    [self.tableView reloadData];
+    if (!ready) return;
+    if (immediate) {
+        [self search:query allowFallback:fallback];
+        return;
     }
+    kWeakself;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (weakSelf.queryGeneration == generation && weakSelf.viewIfLoaded.window) {
+            [weakSelf search:query allowFallback:fallback];
+        }
+    });
+}
+
+- (void)search:(NSString *)query allowFallback:(BOOL)fallback {
+    NSUInteger generation = self.queryGeneration;
+    BOOL kuwo = self.isKuwo;
+    kWeakself;
+    self.searchTask = [Network searchSongs:query kuwo:kuwo success:^(ResponseModel *response) {
+        if (weakSelf.queryGeneration != generation) return;
+        weakSelf.searchTask = nil;
+        weakSelf.playList = response.dataArr;
+        weakSelf.emptyMessage = response.dataArr.count ? nil : @"没有找到匹配的歌曲";
+        [weakSelf.tableView reloadData];
+    } failure:^(NSError *error) {
+        SearchVC *page = weakSelf;
+        if (!page || page.queryGeneration != generation || error.code == NSURLErrorCancelled) return;
+        page.searchTask = nil;
+        if (error.code == NSURLErrorNotConnectedToInternet) {
+            page.emptyMessage = @"网络未连接，请联网后重试";
+        } else if (fallback) {
+            // 仅本次搜索切换一次。用户主动选择的来源仍保留在本地。
+            page.isKuwo = !kuwo;
+            page.sourcePicker.selectedSegmentIndex = page.isKuwo ? 1 : 0;
+            page.emptyMessage = [NSString stringWithFormat:@"正在切换到%@…", page.isKuwo ? Kuwo : Wyy];
+            [page.tableView reloadData];
+            [page search:query allowFallback:NO];
+            return;
+        } else if (error.code == 429) {
+            page.emptyMessage = @"当前来源请求频繁，请稍后重试或切换来源";
+        } else {
+            page.emptyMessage = @"搜索失败，请检查网络或切换来源";
+        }
+        [page.tableView reloadData];
+    }];
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {

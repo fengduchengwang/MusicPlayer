@@ -1,5 +1,7 @@
 #import <XCTest/XCTest.h>
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <MediaPlayer/MediaPlayer.h>
 #import <objc/runtime.h>
 #import "AppDelegate.h"
 #import "Tools.h"
@@ -17,6 +19,14 @@
 #import "LikeVC.h"
 #import "UserVC.h"
 
+@interface MusicManager (ArtworkTesting)
++ (UIImage *)coverFromMetadata:(NSArray<AVMetadataItem *> *)metadata;
+@end
+
+@interface NetworkManager (SongSearchTesting)
++ (NSMutableArray *)songRows:(NSData *)data kuwo:(BOOL)kuwo error:(NSError **)error;
+@end
+
 @interface LrcView (Testing)
 @property (nonatomic, strong) LrcClient *client;
 @property (nonatomic, strong) UIButton *addlrcBtn;
@@ -31,7 +41,24 @@
 - (void)saveAction;
 @end
 
+// 模拟系统传来的目标秒数和本地播放器时钟，测试期间不启动音频会话。
+@interface SeekEventStub : NSObject
+@property (nonatomic) NSTimeInterval positionTime;
+@end
+@implementation SeekEventStub
+- (MPRemoteCommand *)command { return MPRemoteCommandCenter.sharedCommandCenter.changePlaybackPositionCommand; }
+@end
+
+@interface PlayerClockStub : NSObject
+@property (nonatomic) NSTimeInterval duration;
+@property (nonatomic) NSTimeInterval currentTime;
+@end
+@implementation PlayerClockStub
+@end
+
 @interface PlayerVC (Testing)
+- (MPRemoteCommandHandlerStatus)handleRemoteCommand:(MPRemoteCommandEvent *)event;
+- (void)updateLockedScreenMusic;
 + (NSString *)trackInQueue:(NSArray *)queue relativeTo:(NSString *)track offset:(NSInteger)offset;
 @end
 
@@ -86,12 +113,26 @@
     } else if ([params[@"songid"] isEqual:@"123"]) {
         body = @{@"data":@[@{@"mid":@"ABC"}]};
     } else if ([params[@"songmid"] isEqual:@"ABC"]) {
-        body = @{@"lyric":@"[00:01]qq-fixture"};
+        // QQ 搜索和编号查询可以成功，只有歌词正文接口要求来源页。
+        BOOL valid = [url.path isEqualToString:@"/lyric/fcgi-bin/fcg_query_lyric_new.fcg"] &&
+                     [[self.request valueForHTTPHeaderField:@"Referer"] isEqualToString:@"https://y.qq.com/portal/player.html"];
+        body = valid ? @{@"code":@0, @"lyric":@"[00:01]qq-fixture"} : @{@"code":@(-1310)};
     }
     NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:nil];
     [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
     [self.client URLProtocol:self didLoadData:[NSJSONSerialization dataWithJSONObject:body options:0 error:nil]];
     [self.client URLProtocolDidFinishLoading:self];
+}
+@end
+
+@interface AddMenuTestController : UserVC
+@property (nonatomic, strong) UIViewController *presentedMenu;
+@end
+
+@implementation AddMenuTestController
+- (void)presentViewController:(UIViewController *)controller animated:(BOOL)animated completion:(void (^)(void))completion {
+    self.presentedMenu = controller;
+    if (completion) completion();
 }
 @end
 
@@ -107,6 +148,20 @@
     XCTAssertEqualObjects([PlayerVC trackInQueue:queue relativeTo:@"gone" offset:-1], @"c");
     XCTAssertEqualObjects([PlayerVC trackInQueue:@[@"one"] relativeTo:nil offset:1], @"one");
     XCTAssertNil([PlayerVC trackInQueue:@[] relativeTo:nil offset:-1]);
+}
+
+- (void)testAlbumCoverSkipsDamagedImagesAndDownsamplesArtwork {
+    AVMutableMetadataItem *bad = [AVMutableMetadataItem metadataItem];
+    bad.identifier = AVMetadataCommonIdentifierArtwork;
+    bad.value = [@"broken" dataUsingEncoding:NSUTF8StringEncoding];
+    AVMutableMetadataItem *artwork = [AVMutableMetadataItem metadataItem];
+    artwork.identifier = AVMetadataIdentifierID3MetadataAttachedPicture;
+    artwork.value = UIImagePNGRepresentation([Tools imageWithColor:UIColor.blueColor size:CGSizeMake(800, 400)]);
+    XCTAssertNil([MusicManager coverFromMetadata:@[bad]]);
+    UIImage *cover = [MusicManager coverFromMetadata:@[bad, artwork]];
+    XCTAssertNotNil(cover);
+    XCTAssertEqualWithAccuracy(cover.size.width, 384, 1);
+    XCTAssertEqualWithAccuracy(cover.size.height, 192, 1);
 }
 
 - (void)testUnexpectedNetworkResponses {
@@ -125,17 +180,103 @@
     UIView *search = [home valueForKey:@"searchView"];
     XCTAssertGreaterThanOrEqual(CGRectGetMinY(search.frame), TopWindow.safeAreaInsets.top);
     UIView *header = [home valueForKey:@"topView"];
-    UIButton *add = nil;
+    UIView *avatar = [home valueForKey:@"header"];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX(search.frame), CGRectGetMaxX(avatar.frame) + LeftMargin, 0.5);
+    XCTAssertEqualWithAccuracy(CGRectGetMaxX(search.frame), CGRectGetWidth(header.bounds) - LeftMargin, 0.5);
     for (UIView *view in header.subviews) {
-        if ([view.accessibilityLabel isEqualToString:@"导入本地文件"]) add = (UIButton *)view;
+        XCTAssertFalse([view isKindOfClass:UIButton.class]);
     }
-    XCTAssertNotNil(add);
-    XCTAssertFalse(CGRectIntersectsRect(search.frame, add.frame));
-    XCTAssertGreaterThanOrEqual(CGRectGetWidth(add.bounds), 44);
     for (BaseViewController *page in @[[LikeVC new], [UserVC new]]) {
         [page loadViewIfNeeded];
         XCTAssertGreaterThanOrEqual(CGRectGetMinY(page.navBar.leftBtn.frame), TopWindow.safeAreaInsets.top);
         XCTAssertGreaterThanOrEqual(CGRectGetMinY(page.contentView.frame), CGRectGetMaxY(page.navBar.frame));
+    }
+}
+
+- (void)testUserAddButtonOffersPlaylistAndResourceBeforeOpeningEither {
+    AddMenuTestController *user = [AddMenuTestController new];
+    [user loadViewIfNeeded];
+    UIView *list = [user valueForKey:@"customList"];
+    UIButton *add = (UIButton *)list.subviews.lastObject;
+    XCTAssertTrue([add isKindOfClass:UIButton.class]);
+    XCTAssertEqualObjects(add.accessibilityLabel, @"添加");
+    XCTAssertGreaterThanOrEqual(CGRectGetWidth(add.bounds), 44);
+    XCTAssertNil(user.presentedMenu);
+    [add sendActionsForControlEvents:UIControlEventTouchUpInside];
+    XCTAssertTrue([user.presentedMenu isKindOfClass:UIAlertController.class]);
+    if (![user.presentedMenu isKindOfClass:UIAlertController.class]) return;
+    UIAlertController *menu = (UIAlertController *)user.presentedMenu;
+    XCTAssertEqualObjects([menu.actions valueForKey:@"title"], (@[@"添加歌单", @"添加资源", @"取消"]));
+    XCTAssertEqual(menu.actions.lastObject.style, UIAlertActionStyleCancel);
+    XCTAssertEqualObjects(user.navBar.rightBtn.accessibilityLabel, @"搜索");
+}
+
+- (void)testTabScrollViewsFillScreenAndRespectBottomBar {
+    UINavigationController *nav = (id)TopWindow.rootViewController;
+    UITabBarController *tabs = (id)nav.viewControllers.firstObject;
+    XCTAssertTrue([tabs isKindOfClass:UITabBarController.class]);
+    NSUInteger original = tabs.selectedIndex;
+    BOOL hidden = App.ball.hidden;
+    [UIView performWithoutAnimation:^{
+        for (NSUInteger i = 0; i < tabs.viewControllers.count; i++) {
+            tabs.selectedIndex = i;
+            BaseViewController *page = (id)tabs.selectedViewController;
+            [page loadViewIfNeeded];
+            [TopWindow layoutIfNeeded];
+            UIScrollView *scroll = [page contentScrollViewForEdge:NSDirectionalRectEdgeBottom];
+            XCTAssertNotNil(scroll);
+            App.ball.hidden = YES;
+            [page.view setNeedsLayout];
+            [page.view layoutIfNeeded];
+            CGRect frame = [scroll convertRect:scroll.bounds toView:page.view];
+            XCTAssertEqualWithAccuracy(CGRectGetMaxY(frame), CGRectGetMaxY(page.view.bounds), 0.5);
+            XCTAssertEqualWithAccuracy(scroll.adjustedContentInset.bottom, page.view.safeAreaInsets.bottom, 0.5);
+            App.ball.hidden = NO;
+            [page.view setNeedsLayout];
+            [page.view layoutIfNeeded];
+            CGRect disc = [App.ball convertRect:App.ball.bounds toView:page.view];
+            XCTAssertLessThanOrEqual(CGRectGetMaxY(frame) - scroll.adjustedContentInset.bottom, CGRectGetMinY(disc) + 0.5);
+        }
+        App.ball.hidden = hidden;
+        tabs.selectedIndex = original;
+        [tabs.selectedViewController.view setNeedsLayout];
+    }];
+}
+
+- (void)testKuwoSearchReadsWrappedAndPlainResults {
+    NSString *body = @"{'abslist':[{'SONGNAME':'Test {Live}','ARTIST':'Example'},null,{'SONGNAME':'Two'}]}";
+    NSString *wrapped = [NSString stringWithFormat:@"try{var jsondata=%@\n; song(jsondata);}catch(e){jsonError(e)}", body];
+    for (NSString *text in @[wrapped, body]) {
+        NSError *error = nil;
+        NSArray *rows = [NetworkManager songRows:[text dataUsingEncoding:NSUTF8StringEncoding] kuwo:YES error:&error];
+        XCTAssertNil(error);
+        XCTAssertEqual(rows.count, 2u);
+        XCTAssertEqualObjects(rows.firstObject[@"SONGNAME"], @"Test {Live}");
+        XCTAssertEqualObjects(rows.lastObject[@"SONGNAME"], @"Two");
+    }
+}
+
+- (void)testCloudSearchDistinguishesRateLimitsFromEmptyResults {
+    for (NSString *text in @[@"{\"code\":405,\"message\":\"操作频繁，请稍候再试\"}", @"{\"code\":\"429\"}"]) {
+        NSError *error = nil;
+        XCTAssertNil([NetworkManager songRows:[text dataUsingEncoding:NSUTF8StringEncoding] kuwo:NO error:&error]);
+        XCTAssertEqual(error.code, 429);
+    }
+    NSError *error = nil;
+    NSData *empty = [@"{\"code\":200,\"result\":{\"songCount\":0}}" dataUsingEncoding:NSUTF8StringEncoding];
+    XCTAssertEqualObjects([NetworkManager songRows:empty kuwo:NO error:&error], @[]);
+    XCTAssertNil(error);
+    NSData *data = [@"{\"code\":200,\"result\":{\"songs\":[{\"name\":\"Example\"}]}}" dataUsingEncoding:NSUTF8StringEncoding];
+    NSArray *rows = [NetworkManager songRows:data kuwo:NO error:&error];
+    XCTAssertEqualObjects(rows.firstObject[@"name"], @"Example");
+    XCTAssertNil(error);
+}
+
+- (void)testMalformedSearchDataIsNotAnEmptyResult {
+    for (NSString *text in @[@"try{var jsondata=bad;}catch(e){}", @"{}", @"{'abslist':[null,{'SONGNAME':4}]}"]) {
+        NSError *error = nil;
+        XCTAssertNil([NetworkManager songRows:[text dataUsingEncoding:NSUTF8StringEncoding] kuwo:YES error:&error]);
+        XCTAssertEqual(error.code, NSURLErrorCannotParseResponse);
     }
 }
 
@@ -227,6 +368,59 @@ static NSString *testFolder;
     [NSUserDefaults.standardUserDefaults setObject:@{@"source":@"Home", @"track":model.idStr} forKey:@"PlayerQueue"];
     [PlayVC restoreQueue];
     return [App.musicPath stringByAppendingPathComponent:model.filename];
+}
+
+- (PlayerClockStub *)prepareRemoteSeek {
+    [self prepareUnavailableTrack];
+    PlayerClockStub *clock = [PlayerClockStub new];
+    clock.duration = 180;
+    [PlayVC setValue:clock forKey:@"player"];
+    [PlayVC updateLockedScreenMusic];
+    [self addTeardownBlock:^{
+        [PlayVC setValue:@NO forKey:@"isPlaying"];
+        [PlayVC setValue:nil forKey:@"player"];
+        [PlayVC updateLockedScreenMusic];
+    }];
+    return clock;
+}
+
+- (MPRemoteCommandHandlerStatus)simulateRemoteSeek:(NSTimeInterval)seconds {
+    SeekEventStub *event = [SeekEventStub new];
+    event.positionTime = seconds;
+    return [PlayVC handleRemoteCommand:(id)event];
+}
+
+- (void)testRemoteSeekUpdatesLockScreenWithoutChangingPlayState {
+    PlayerClockStub *clock = [self prepareRemoteSeek];
+    XCTAssertTrue(MPRemoteCommandCenter.sharedCommandCenter.changePlaybackPositionCommand.enabled);
+    for (NSNumber *playing in @[@NO, @YES]) {
+        [PlayVC setValue:playing forKey:@"isPlaying"];
+        NSTimeInterval target = playing.boolValue ? 84.5 : 36.25;
+        XCTAssertEqual([self simulateRemoteSeek:target], MPRemoteCommandHandlerStatusSuccess);
+        XCTAssertEqualWithAccuracy(clock.currentTime, target, 0.001);
+        XCTAssertEqual(PlayVC.isPlaying, playing.boolValue);
+        NSDictionary *info = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo;
+        XCTAssertEqualObjects(info[MPMediaItemPropertyPlaybackDuration], @180);
+        XCTAssertEqualObjects(info[MPNowPlayingInfoPropertyElapsedPlaybackTime], @(target));
+        XCTAssertEqualObjects(info[MPNowPlayingInfoPropertyPlaybackRate], playing);
+    }
+}
+
+- (void)testRemoteSeekBoundsAndUnavailablePlayer {
+    [self prepareUnavailableTrack];
+    XCTAssertFalse(MPRemoteCommandCenter.sharedCommandCenter.changePlaybackPositionCommand.enabled);
+    XCTAssertEqual([self simulateRemoteSeek:42], MPRemoteCommandHandlerStatusNoActionableNowPlayingItem);
+    PlayerClockStub *clock = [self prepareRemoteSeek];
+    XCTAssertEqual([self simulateRemoteSeek:250], MPRemoteCommandHandlerStatusSuccess);
+    XCTAssertEqual(clock.currentTime, 180);
+    XCTAssertEqual([self simulateRemoteSeek:NAN], MPRemoteCommandHandlerStatusCommandFailed);
+    XCTAssertEqual(clock.currentTime, 180);
+    XCTAssertEqual([self simulateRemoteSeek:-10], MPRemoteCommandHandlerStatusSuccess);
+    XCTAssertEqual(clock.currentTime, 0);
+    clock.duration = 0;
+    [PlayVC updateLockedScreenMusic];
+    XCTAssertFalse(MPRemoteCommandCenter.sharedCommandCenter.changePlaybackPositionCommand.enabled);
+    XCTAssertEqual([self simulateRemoteSeek:10], MPRemoteCommandHandlerStatusNoActionableNowPlayingItem);
 }
 
 - (void)checkDeletionOfUnavailableTrack {
@@ -358,6 +552,26 @@ static NSString *testFolder;
     [CacheManager.objects removeAllObjects];
 }
 
+- (void)testTrackWithoutEmbeddedArtUsesLegacyArtistImage {
+    NSString *track = NSUUID.UUID.UUIDString;
+    [self saveTrack:track filename:@"coverless.mp3"];
+    [self createFixture:@"coverless.mp3"];
+    NSString *artist = [MusicManager getMusicWithId:track].singer;
+    NSString *key = [@"SingerName" stringByAppendingString:artist];
+    UIImage *image = [Tools imageWithColor:UIColor.blueColor size:CGSizeMake(32, 32)];
+    NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:image requiringSecureCoding:NO error:nil];
+    NSString *path = [testFolder stringByAppendingPathComponent:[key stringByAppendingString:@".plist"]];
+    XCTAssertTrue([archive writeToFile:path atomically:YES]);
+    XCTestExpectation *done = [self expectationWithDescription:@"本地歌手头像"];
+    [MusicManager loadCoverForID:track completion:^(UIImage *cover) {
+        XCTAssertTrue(NSThread.isMainThread);
+        XCTAssertNotNil(cover);
+        XCTAssertEqual(cover.size.width, image.size.width);
+        [done fulfill];
+    }];
+    [self waitForExpectationsWithTimeout:5 handler:nil];
+}
+
 - (void)testRepairPersistsAndPreservesMetadataAndLists {
     [self saveTrack:@"first" filename:@"旧歌名.mp3"];
     [self saveTrack:@"second" filename:@"旧歌名.mp3-A.B"];
@@ -484,6 +698,29 @@ static NSString *testFolder;
     [self waitForExpectationsWithTimeout:3 handler:nil];
 }
 
+- (void)testSelectingQQResultSavesTimedLyrics {
+    LrcView *view = [self openSearchWithStub];
+    view.sourcePicker.selectedSegmentIndex = LrcSourceQQ;
+    [view.sourcePicker sendActionsForControlEvents:UIControlEventValueChanged];
+    [self expectationForPredicate:[NSPredicate predicateWithBlock:^BOOL(LrcView *v, NSDictionary *bindings) {
+        return v.matches.count && v.matches.firstObject.source == LrcSourceQQ;
+    }] evaluatedWithObject:view handler:nil];
+    [self waitForExpectationsWithTimeout:3 handler:nil];
+    [self expectationForNotification:@"LyricsUpdated" object:nil handler:nil];
+    for (UIView *child in view.results.subviews) {
+        if ([child isKindOfClass:UIButton.class] && child.tag == 0) {
+            [(UIButton *)child sendActionsForControlEvents:UIControlEventTouchUpInside];
+            break;
+        }
+    }
+    [self waitForExpectationsWithTimeout:3 handler:nil];
+    [CacheManager.objects removeAllObjects];
+    MusicModel *model = [MusicManager getMusicWithId:@"unavailable"];
+    LrcLine *line = [LrcLine lrcLinesWithFileName:model.lrcname].firstObject;
+    XCTAssertEqualObjects(line.word, @"qq-fixture");
+    XCTAssertEqualWithAccuracy(line.seconds, 1, 0.001);
+}
+
 - (void)testQQStringIDAndDirectMID {
     LrcClient *client = [self stubClient];
     XCTestExpectation *done = [self expectationWithDescription:@"两种 QQ 编号均可解析"];
@@ -492,8 +729,10 @@ static NSString *testFolder;
         XCTAssertEqual(matches.count, 2u);
         XCTAssertEqualObjects(matches.firstObject.identifier, @"123");
         [client fetchText:matches.firstObject completion:^(NSString *text, NSError *error) {
+            XCTAssertNil(error);
             XCTAssertEqualObjects(text, @"[00:01]qq-fixture");
             [client fetchText:matches.lastObject completion:^(NSString *text, NSError *error) {
+                XCTAssertNil(error);
                 XCTAssertEqualObjects(text, @"[00:01]qq-fixture");
                 [done fulfill];
             }];

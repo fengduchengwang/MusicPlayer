@@ -1,6 +1,8 @@
 #import "LrcClient.h"
 #import "NetworkManager.h"
 
+static NSString * const QQLyricURL = @"https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg";
+
 @interface LrcMatch ()
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *artist;
@@ -58,7 +60,9 @@ static NSError *sourceError(NSInteger code) {
     NSUInteger generation = self.generation;
     NSURLComponents *url = [NSURLComponents componentsWithString:path];
     NSString *host = url.host;
-    if (self.retryDates[host].timeIntervalSinceNow > 0) {
+    BOOL cloudSearch = self.session == NSURLSession.sharedSession && source == LrcSourceCloud &&
+                       [url.path isEqualToString:@"/api/search/get/web"];
+    if ((cloudSearch && NetworkManager.cloudSearchLimited) || self.retryDates[host].timeIntervalSinceNow > 0) {
         completion(nil, sourceError(429));
         return;
     }
@@ -71,7 +75,10 @@ static NSError *sourceError(NSInteger code) {
     }
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url.URL];
     request.timeoutInterval = 7;
-    if (source == LrcSourceLibrary) {
+    if (source == LrcSourceQQ && [path isEqualToString:QQLyricURL]) {
+        // QQ 的歌词正文接口缺少来源页时会返回业务码 -1310。
+        [request setValue:@"https://y.qq.com/portal/player.html" forHTTPHeaderField:@"Referer"];
+    } else if (source == LrcSourceLibrary) {
         NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.0";
         NSString *agent = [NSString stringWithFormat:@"MusicPlayer v%@ (https://github.com/fengduchengwang/MusicPlayer)", version];
         [request setValue:agent forHTTPHeaderField:@"User-Agent"];
@@ -95,7 +102,10 @@ static NSError *sourceError(NSInteger code) {
         dispatch_async(dispatch_get_main_queue(), ^{
             LrcClient *client = weakSelf;
             if (!client) return;
-            if (failure.code == 429 || (failure && wait > 0)) {
+            if (cloudSearch && failure.code == 429) {
+                [NSURLCache.sharedURLCache removeCachedResponseForRequest:request];
+                [NetworkManager pauseCloudSearchFor:wait];
+            } else if (failure.code == 429 || (failure && wait > 0)) {
                 client.retryDates[host] = [NSDate dateWithTimeIntervalSinceNow:(wait > 0 ? wait : 30) + arc4random_uniform(500) / 1000.0];
             }
             if (client.generation != generation) return;
@@ -201,7 +211,7 @@ static NSError *sourceError(NSInteger code) {
             params = @{@"id":match.identifier};
             break;
         case LrcSourceQQ:
-            path = @"https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg";
+            path = QQLyricURL;
             params = @{@"songmid":match.identifier, @"format":@"json", @"nobase64":@"1"};
             break;
         case LrcSourceLibrary:

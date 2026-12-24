@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SuspendView : UIView
 @property (nonatomic, copy) ReturnNoneBlock clickBlock;
+@property (nonatomic, copy, nullable) ReturnNoneBlock positionChanged;
 - (id)initWithFrame:(CGRect)frame;
 - (void)setPlayStatus:(BOOL)isPlaying;
 - (void)setPlaySinger:(nullable NSString *)musicId;

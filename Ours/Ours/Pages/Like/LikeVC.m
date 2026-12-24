@@ -30,6 +30,7 @@
 - (void)loadUI {
     self.contentView.scrollEnabled = NO;
     [self.contentView addSubview:self.tableView];
+    [self setContentScrollView:self.tableView forEdge:NSDirectionalRectEdgeBottom];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -54,7 +55,9 @@
 
 - (UITableView *)tableView {
     if (!_tableView) {
-        _tableView = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, self.contentView.height) style:UITableViewStyleGrouped];
+        _tableView = [[UITableView alloc] initWithFrame:self.contentView.bounds style:UITableViewStyleGrouped];
+        _tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
         _tableView.backgroundColor = UIColor.whiteColor;
         _tableView.delegate = self;
         _tableView.dataSource = self;

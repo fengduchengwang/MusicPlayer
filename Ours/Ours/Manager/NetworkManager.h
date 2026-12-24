@@ -59,16 +59,15 @@ SINGLETON_H(NetworkManager)
 
 
 + (NSDictionary *)responseDictionary:(NSData *)data;
+// 歌曲、歌词和歌手封面复用网易云搜索接口，遇到限流时一起暂停请求。
++ (BOOL)cloudSearchLimited;
++ (void)pauseCloudSearchFor:(NSTimeInterval)seconds;
 
-- (void)searchPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-            failure:(HttpFailureBlock)failure;
-
-- (void)dogSearchPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-              failure:(HttpFailureBlock)failure;
+// 只查询歌曲列表。返回任务供搜索框在关键词变化时取消。
+- (NSURLSessionDataTask *)searchSongs:(NSString *)query
+                              kuwo:(BOOL)kuwo
+                           success:(HttpSuccessBlock)success
+                           failure:(HttpFailureBlock)failure;
 
 - (void)dogSearchUrlPath:(NSString *)path
              params:(NSDictionary *)params

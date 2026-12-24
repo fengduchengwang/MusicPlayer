@@ -138,6 +138,7 @@
             self.y = maxY;
         }
         self.x = [self superview].width - self.width;
+        if (self.positionChanged) self.positionChanged();
     }];
 }
 

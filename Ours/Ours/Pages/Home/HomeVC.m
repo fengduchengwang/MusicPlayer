@@ -10,10 +10,9 @@
 #import "MusicListCell.h"
 #import "PlayerVC.h"
 #import "HeaderView.h"
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "EditSongListAlert.h"
 
-@interface HomeVC ()<UIDocumentPickerDelegate, UITableViewDelegate, UITableViewDataSource, UIScrollViewDelegate, UITextFieldDelegate>
+@interface HomeVC ()<UITableViewDelegate, UITableViewDataSource, UIScrollViewDelegate, UITextFieldDelegate>
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) UIView *searchView;
 @property (nonatomic, strong) UIView *topView;
@@ -48,6 +47,16 @@
     self.contentView.backgroundColor = UIColor.whiteColor;
     [self.contentView addSubview:self.tableView];
     [self.contentView addSubview:self.topView];
+    // 键盘收起时底边跟随屏幕，弹出时跟随键盘，包括交互式收起。
+    self.view.keyboardLayoutGuide.usesBottomSafeArea = NO;
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.tableView.topAnchor constraintEqualToAnchor:self.topView.bottomAnchor],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.contentView.frameLayoutGuide.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.contentView.frameLayoutGuide.trailingAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor]
+    ]];
+    [self setContentScrollView:self.tableView forEdge:NSDirectionalRectEdgeBottom];
 }
 
 - (void)viewDidLoad {
@@ -59,10 +68,10 @@
 
 - (UITableView *)tableView {
     if (!_tableView) {
-        _tableView = [[UITableView alloc] initWithFrame:CGRectMake(0, self.topView.height, ScreenWidth, self.contentView.height - self.topView.height) style:UITableViewStyleGrouped];
+        _tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
         _tableView.backgroundColor = UIColor.whiteColor;
         _tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
-        _tableView.contentInset = UIEdgeInsetsMake(0, 0, 110, 0);
+        _tableView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
         _tableView.delegate = self;
         _tableView.dataSource = self;
         _tableView.separatorColor = ClearColor;
@@ -77,14 +86,6 @@
         _topView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ScreenWidth, NavigationBarHeight + 20)];
         [_topView addSubview:self.header];
         [_topView addSubview:self.searchView];
-        UIButton *add = [UIButton buttonWithType:UIButtonTypeSystem];
-        add.frame = CGRectMake(ScreenWidth - 52, StatusBarHeight + 5, 44, 44);
-        add.tintColor = MainColor;
-        add.accessibilityLabel = @"导入本地文件";
-        UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:24 weight:UIImageSymbolWeightMedium];
-        [add setImage:[UIImage systemImageNamed:@"plus.circle" withConfiguration:symbol] forState:UIControlStateNormal];
-        [add addTarget:self action:@selector(chooseFiles) forControlEvents:UIControlEventTouchUpInside];
-        [_topView addSubview:add];
         CAGradientLayer *gradient = [CAGradientLayer layer];
         gradient.frame = _topView.bounds;
         gradient.colors = @[(id)COLORA(0, 153, 255, 0.2).CGColor, (id)COLORA(0, 153, 255, 0.01).CGColor];
@@ -104,7 +105,7 @@
 
 - (UIView *)searchView {
     if (!_searchView) {
-        _searchView = [[UIView alloc] initWithFrame:CGRectMake(self.header.right + LeftMargin, StatusBarHeight + 7, ScreenWidth - self.header.right - LeftMargin - 58, 40)];
+        _searchView = [[UIView alloc] initWithFrame:CGRectMake(self.header.right + LeftMargin, StatusBarHeight + 7, ScreenWidth - self.header.right - 2 * LeftMargin, 40)];
         _searchView.backgroundColor = UIColor.whiteColor;
         [_searchView showRadius:20];
         
@@ -138,53 +139,6 @@
     return _searchView;
 }
 
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    CGFloat keyboardTop = self.view.keyboardLayoutGuide.layoutFrame.origin.y;
-    CGFloat bottom = keyboardTop > 0 ? MIN(keyboardTop, self.contentView.height) : self.contentView.height;
-    self.tableView.height = MAX(0, bottom - self.topView.bottom);
-}
-
-- (void)chooseFiles {
-    [self.view endEditing:YES];
-    UTType *lyrics = [UTType typeWithFilenameExtension:@"lrc"] ?: UTTypePlainText;
-    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[UTTypeMP3, lyrics, UTTypeZIP] asCopy:YES];
-    picker.allowsMultipleSelection = YES;
-    picker.delegate = self;
-    [self presentViewController:picker animated:YES completion:nil];
-}
-
-- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    if (!urls.count) return;
-    if (urls.count == 1) {
-        NSURL *url = urls.firstObject;
-        void (^open)(void) = ^{
-            [MusicManager openLocalFile:url title:url.lastPathComponent.stringByDeletingPathExtension];
-        };
-        if (controller.transitionCoordinator) {
-            [controller.transitionCoordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-                open();
-            }];
-        } else {
-            open();
-        }
-        return;
-    }
-    NSMutableArray *items = [NSMutableArray arrayWithCapacity:urls.count];
-    for (NSURL *url in urls) {
-        if (![url.pathExtension.lowercaseString isEqualToString:@"mp3"]) {
-            [Tools showToast:@"可批量选择 MP3，歌词或压缩包请单独导入"];
-            return;
-        }
-        [items addObject:@{@"name":url.lastPathComponent.stringByDeletingPathExtension, @"path":url.path, @"readTags":@YES}];
-    }
-    [Tools showToast:@"正在导入歌曲…"];
-    [MusicManager importFiles:items completion:^(NSUInteger count) {
-        [Tools showToast:[NSString stringWithFormat:@"已导入 %lu / %lu 首歌曲", (unsigned long)count, (unsigned long)items.count]];
-    }];
-}
-
 - (void)calcelBtnClick {
     [self.view endEditing:YES];
     self.textView.text = @"";
@@ -194,6 +148,11 @@
 
 - (void)textChanged:(UITextField *)field {
     if (!field.markedTextRange) [self search:field.text];
+}
+
+- (void)scrollViewDidChangeAdjustedContentInset:(UIScrollView *)scrollView {
+    // 键盘改变列表的可见区域后，重新判断是否需要避开唱片。
+    [self.viewIfLoaded setNeedsLayout];
 }
 
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView {
@@ -267,7 +226,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    NSString *empty = self.textView.text.length ? @"没有找到匹配的歌曲或歌手" : @"还没有歌曲\n点右上角的加号导入 MP3 或 ZIP 文件";
+    NSString *empty = self.textView.text.length ? @"没有找到匹配的歌曲或歌手" : @"还没有歌曲\n在「我的」点加号，选择「添加资源」";
     [Tools setEmptyMessage:self.playList.count ? nil : empty table:tableView];
     return self.playList.count;
 }

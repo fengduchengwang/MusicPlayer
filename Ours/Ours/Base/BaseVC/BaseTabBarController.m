@@ -49,13 +49,15 @@
     }
     self.tabBar.tintColor = MainColor;
     self.tabBar.unselectedItemTintColor = COLOR(98, 98, 98);
+    self.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStylePlain target:nil action:nil];
+    // 新版悬浮栏保留系统的透明背景和滚动边缘效果。
+    if (@available(iOS 26.0, *)) return;
     UITabBarAppearance *appearance = [UITabBarAppearance new];
     [appearance configureWithOpaqueBackground];
     appearance.backgroundColor = COLOR(247, 252, 255);
     appearance.shadowColor = LineGrayColor;
     self.tabBar.standardAppearance = appearance;
     self.tabBar.scrollEdgeAppearance = appearance;
-    self.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStylePlain target:nil action:nil];
 }
 
 - (void)setSelectedIndex:(NSUInteger)selectedIndex param:(NSDictionary *)dic {
@@ -75,6 +77,10 @@
 }
 
 - (void)configSuspend {
+    kWeakself;
+    App.ball.positionChanged = ^{
+        [weakSelf.selectedViewController.viewIfLoaded setNeedsLayout];
+    };
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(enterForeGround:) name:UIApplicationWillEnterForegroundNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(musicStartPlay:) name:@"MusicChanged" object:nil];
     
@@ -87,6 +93,7 @@
 
 - (void)musicStartPlay:(NSNotificationCenter *)notification{
     [App.ball setPlaySinger:PlayVC.playingMusic];
+    [self.selectedViewController.viewIfLoaded setNeedsLayout];
     [App.ball setPlayStatus:PlayVC.isPlaying];
 }
 

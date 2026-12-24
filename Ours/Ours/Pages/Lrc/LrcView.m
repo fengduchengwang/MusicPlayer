@@ -308,7 +308,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    NSString *message = self.fileName.length ? @"暂无可显示的歌词" : @"暂无歌词\n可从首页导入 LRC 文件";
+    NSString *message = self.fileName.length ? @"暂无可显示的歌词" : @"暂无歌词\n在「我的」点加号，选择「添加资源」导入 LRC 文件";
     [Tools setEmptyMessage:self.lrcLines.count ? nil : message table:tableView];
     if ([tableView.backgroundView isKindOfClass:UILabel.class]) ((UILabel *)tableView.backgroundView).textColor = UIColor.whiteColor;
     return self.lrcLines.count;

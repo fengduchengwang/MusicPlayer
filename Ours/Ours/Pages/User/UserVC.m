@@ -10,8 +10,9 @@
 #import "ListView.h"
 #import "EditSongListAlert.h"
 #import "PlayerVC.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-@interface UserVC ()
+@interface UserVC () <UIDocumentPickerDelegate>
 @property (nonatomic, strong) UIView *header;
 @property (nonatomic, strong) UIView *list;
 @property (nonatomic, strong) UIView *customList;
@@ -81,6 +82,9 @@
 }
 
 - (void)loadUI {
+    self.contentView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
+    self.contentView.alwaysBounceVertical = YES;
+    [self setContentScrollView:self.contentView forEdge:NSDirectionalRectEdgeBottom];
     _header = [[UIView alloc] initWithFrame:CGRectMake(LeftMargin, 12, SafeWidth, 90)];
     _header.backgroundColor = UIColor.whiteColor;
     [_header showRadius:20];
@@ -197,14 +201,15 @@
         [btn addSubview:line];
     }
     UIButton *addBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    addBtn.frame = CGRectMake(_customList.width/2 - 20, infos.count * 60 + 10, 40, 40);
-    addBtn.accessibilityLabel = @"新建歌单";
+    addBtn.frame = CGRectMake((_customList.width - 44) / 2, infos.count * 60 + 8, 44, 44);
+    addBtn.accessibilityLabel = @"添加";
+    addBtn.accessibilityHint = @"选择添加歌单或添加资源";
     [addBtn setBackgroundImage:ImageWithName(@"ic_add_list") forState:UIControlStateNormal];
-    [addBtn addTarget:self action:@selector(addBtnClick) forControlEvents:UIControlEventTouchUpInside];
+    [addBtn addTarget:self action:@selector(addBtnClick:) forControlEvents:UIControlEventTouchUpInside];
     [_customList addSubview:addBtn];
     
     _functionList.y = _customList.bottom + 12;
-    self.contentView.contentSize = CGSizeMake(ScreenWidth, MAX(_functionList.bottom + 20, self.contentView.height + 1));
+    self.contentView.contentSize = CGSizeMake(self.contentView.width, _functionList.bottom + 20);
 }
 
 - (void)loadFunctionList {
@@ -225,9 +230,61 @@
     }
 }
 
-- (void)addBtnClick {
-    EditSongListAlert *alert = [[EditSongListAlert alloc] initWithName:@""];
-    [alert show];
+- (void)addBtnClick:(UIButton *)sender {
+    if (self.presentedViewController) return;
+    UIAlertController *menu = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    [menu addAction:[UIAlertAction actionWithTitle:@"添加歌单" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        EditSongListAlert *alert = [[EditSongListAlert alloc] initWithName:@""];
+        [alert show];
+    }]];
+    kWeakself;
+    [menu addAction:[UIAlertAction actionWithTitle:@"添加资源" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf chooseFiles];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    menu.popoverPresentationController.sourceView = sender;
+    menu.popoverPresentationController.sourceRect = sender.bounds;
+    [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (void)chooseFiles {
+    [self.view endEditing:YES];
+    UTType *lyrics = [UTType typeWithFilenameExtension:@"lrc"] ?: UTTypePlainText;
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeMP3, lyrics, UTTypeZIP] asCopy:YES];
+    picker.allowsMultipleSelection = YES;
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (!urls.count) return;
+    if (urls.count == 1) {
+        NSURL *url = urls.firstObject;
+        void (^open)(void) = ^{
+            [MusicManager openLocalFile:url title:url.lastPathComponent.stringByDeletingPathExtension];
+        };
+        if (controller.transitionCoordinator) {
+            [controller.transitionCoordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+                open();
+            }];
+        } else {
+            open();
+        }
+        return;
+    }
+    NSMutableArray *items = [NSMutableArray arrayWithCapacity:urls.count];
+    for (NSURL *url in urls) {
+        if (![url.pathExtension.lowercaseString isEqualToString:@"mp3"]) {
+            [Tools showToast:@"可批量选择 MP3，歌词或压缩包请单独导入"];
+            return;
+        }
+        [items addObject:@{@"name":url.lastPathComponent.stringByDeletingPathExtension, @"path":url.path, @"readTags":@YES}];
+    }
+    [Tools showToast:@"正在导入歌曲…"];
+    [MusicManager importFiles:items completion:^(NSUInteger count) {
+        [Tools showToast:[NSString stringWithFormat:@"已导入 %lu / %lu 首歌曲", (unsigned long)count, (unsigned long)items.count]];
+    }];
 }
 
 - (void)songListLongPress:(UILongPressGestureRecognizer *)gesture {

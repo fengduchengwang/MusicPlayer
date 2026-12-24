@@ -16,6 +16,7 @@
 @property (nonatomic, strong) AFHTTPSessionManager *manager;
 @property (nonatomic, strong) AFHTTPSessionManager *cloudManager;
 @property (nonatomic, strong) AFHTTPSessionManager *dogManager;
+@property (nonatomic, strong) NSDate *kuwoRetryDate;
 @end
 
 @implementation NetworkManager
@@ -47,8 +48,6 @@ SINGLETON_M(NetworkManager)
     _cloudManager.responseSerializer.acceptableContentTypes = [NSSet setWithObjects:@"application/json", @"text/plain", @"text/json", @"text/javascript", @"text/html", @"application/x-javascript", nil];
     _cloudManager.responseSerializer = [AFHTTPResponseSerializer serializer];
     _cloudManager.securityPolicy = [AFSecurityPolicy defaultPolicy];
-    [_cloudManager.requestSerializer setValue:@"http://music.163.com" forHTTPHeaderField:@"Referer"];//ip
-    [_cloudManager.requestSerializer setValue:@"music.163.com" forHTTPHeaderField:@"Host"];//ip
 }
 
 - (void)dogConfig {
@@ -58,7 +57,6 @@ SINGLETON_M(NetworkManager)
     _dogManager.responseSerializer.acceptableContentTypes = [NSSet setWithObjects:@"application/json", @"text/plain", @"text/json", @"text/javascript", @"text/html", @"application/x-javascript", nil];
     _dogManager.responseSerializer = [AFHTTPResponseSerializer serializer];
     _dogManager.securityPolicy = [AFSecurityPolicy defaultPolicy];
-//    [_dogManager.requestSerializer setValue:@"http://music.163.com" forHTTPHeaderField:@"Referer"];//ip
 }
 
 - (void)resetNetworkType {
@@ -84,70 +82,108 @@ SINGLETON_M(NetworkManager)
     [_manager.requestSerializer setValue:NotNull(App.device.ip) forHTTPHeaderField:@"ipAddr"];//ip
 }
 
-// 同时兼容普通 JSON 和带回调名的响应，不依赖固定前后缀长度。
+// 所有调用来自主线程，只在当前进程内记住服务端的限流状态。
+static NSTimeInterval cloudRetryTime;
+
++ (BOOL)cloudSearchLimited {
+    return NSProcessInfo.processInfo.systemUptime < cloudRetryTime;
+}
+
++ (void)pauseCloudSearchFor:(NSTimeInterval)seconds {
+    NSTimeInterval next = NSProcessInfo.processInfo.systemUptime + (seconds > 0 ? seconds : 60);
+    cloudRetryTime = MAX(cloudRetryTime, next);
+}
+
+// 对单引号对象用 JSON5 解码。旧版酷我在对象外还包裹了 try / catch，不能直接截取首尾大括号。
 + (NSDictionary *)responseDictionary:(NSData *)data {
     if (![data isKindOfClass:NSData.class] || !data.length) return nil;
-    NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    NSJSONReadingOptions options = NSJSONReadingJSON5Allowed;
+    id object = [NSJSONSerialization JSONObjectWithData:data options:options error:nil];
+    if (object) return [object isKindOfClass:NSDictionary.class] ? object : nil;
+    NSString *text = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
+                      stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (!text.length) return nil;
+    if ([text hasPrefix:@"try"]) {
+        NSRange variable = [text rangeOfString:@"jsondata="];
+        NSRange callback = [text rangeOfString:@"(jsondata)" options:NSBackwardsSearch];
+        if (variable.location == NSNotFound || callback.location == NSNotFound || callback.location < NSMaxRange(variable)) return nil;
+        text = [text substringWithRange:NSMakeRange(NSMaxRange(variable), callback.location - NSMaxRange(variable))];
+    }
     NSRange start = [text rangeOfString:@"{"];
     NSRange end = [text rangeOfString:@"}" options:NSBackwardsSearch];
     if (start.location == NSNotFound || end.location == NSNotFound || start.location >= end.location) return nil;
     NSString *json = [text substringWithRange:NSMakeRange(start.location, NSMaxRange(end) - start.location)];
-    NSDictionary *dictionary = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
-    if (!dictionary && [json containsString:@"'"]) {
-        dictionary = [Tools dictionaryWithJsonString:[json stringByReplacingOccurrencesOfString:@"'" withString:@"\""]];
-    }
-    return [dictionary isKindOfClass:NSDictionary.class] ? dictionary : nil;
+    object = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:options error:nil];
+    return [object isKindOfClass:NSDictionary.class] ? object : nil;
 }
 
-+ (NSMutableArray *)dictionaryRows:(id)value {
-    NSMutableArray *rows = [NSMutableArray array];
-    if ([value isKindOfClass:NSArray.class]) {
-        for (id row in value) if ([row isKindOfClass:NSDictionary.class]) [rows addObject:row];
++ (NSMutableArray *)songRows:(NSData *)data kuwo:(BOOL)kuwo error:(NSError **)error {
+    NSDictionary *root = [self responseDictionary:data];
+    NSString *code = [root[@"code"] description];
+    if ([code isEqualToString:@"405"] || [code isEqualToString:@"429"]) {
+        if (error) *error = [NSError errorWithDomain:@"SongSearch" code:429 userInfo:nil];
+        return nil;
     }
-    return rows;
+    id result = kuwo ? root : root[@"result"];
+    id rows = [result isKindOfClass:NSDictionary.class] ? result[kuwo ? @"abslist" : @"songs"] : nil;
+    if (code && ![code isEqualToString:@"200"] && ![code isEqualToString:@"0"]) {
+        if (error) *error = [NSError errorWithDomain:@"SongSearch" code:code.integerValue userInfo:nil];
+        return nil;
+    }
+    if (!rows && [result isKindOfClass:NSDictionary.class] &&
+        [[result[kuwo ? @"TOTAL" : @"songCount"] description] isEqualToString:@"0"]) return [NSMutableArray array];
+    NSMutableArray *songs = [NSMutableArray array];
+    if ([rows isKindOfClass:NSArray.class]) {
+        for (NSDictionary *row in rows) {
+            if (![row isKindOfClass:NSDictionary.class]) continue;
+            id title = row[kuwo ? @"SONGNAME" : @"name"];
+            if ([title isKindOfClass:NSString.class] && [title length]) [songs addObject:row];
+        }
+        if (![rows count] || songs.count) return songs;
+    }
+    if (error) *error = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil];
+    return nil;
 }
 
-- (void)searchPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-           failure:(HttpFailureBlock)failure {
-    [_cloudManager.requestSerializer setValue:@"Mozilla/5.0" forHTTPHeaderField:@"user-agent"];//ip
-    NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
-    [_cloudManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
-        
-        NSDictionary *dic = [NetworkManager responseDictionary:responseObject];
-        if (!dic) {
-            if (failure) failure([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
+- (void)pauseSearchForKuwo:(BOOL)kuwo response:(NSHTTPURLResponse *)http {
+    NSTimeInterval delay = [http valueForHTTPHeaderField:@"Retry-After"].doubleValue;
+    if (kuwo) self.kuwoRetryDate = [NSDate dateWithTimeIntervalSinceNow:delay > 0 ? delay : 60];
+    else [NetworkManager pauseCloudSearchFor:delay];
+}
+
+- (NSURLSessionDataTask *)searchSongs:(NSString *)query kuwo:(BOOL)kuwo
+                              success:(HttpSuccessBlock)success failure:(HttpFailureBlock)failure {
+    if (kuwo ? self.kuwoRetryDate.timeIntervalSinceNow > 0 : NetworkManager.cloudSearchLimited) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            failure([NSError errorWithDomain:@"SongSearch" code:429 userInfo:nil]);
+        });
+        return nil;
+    }
+    AFHTTPSessionManager *manager = kuwo ? self.dogManager : self.cloudManager;
+    NSString *url = kuwo ? @"https://search.kuwo.cn/r.s" : @"https://music.163.com/api/search/get/web";
+    NSDictionary *params = kuwo ?
+        @{@"all":query, @"ft":@"music", @"rformat":@"json", @"encoding":@"utf8", @"rn":@"20"} :
+        @{@"s":query, @"type":@"1", @"offset":@"0", @"total":@"true", @"limit":@"20"};
+    return [manager GET:url parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask *task, id data) {
+        NSError *error = nil;
+        NSMutableArray *songs = [NetworkManager songRows:data kuwo:kuwo error:&error];
+        if (!songs) {
+            if (error.code == 429) {
+                [NSURLCache.sharedURLCache removeCachedResponseForRequest:task.originalRequest];
+                [self pauseSearchForKuwo:kuwo response:(NSHTTPURLResponse *)task.response];
+            }
+            failure(error);
             return;
         }
-        id result = dic[@"result"];
-        id arr = [result isKindOfClass:NSDictionary.class] ? result[@"songs"] : nil;
-        ResponseModel *model = [[ResponseModel alloc] init];
-        model.dataArr = [NetworkManager dictionaryRows:arr];
-        success(model);
-    } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
-        failure(error);
-    }];
-}
-
-- (void)dogSearchPath:(NSString *)path
-             params:(NSDictionary *)params
-            success:(HttpSuccessBlock)success
-           failure:(HttpFailureBlock)failure {
-    NSString *urlString = [Tools urlZhEncode:[self.baseUrl stringByAppendingPathComponent:path]];
-    [_dogManager GET:urlString parameters:params headers:nil progress:nil success:^(NSURLSessionDataTask * _Nonnull task, id  _Nullable responseObject) {
-        
-        NSDictionary *dic = [NetworkManager responseDictionary:responseObject];
-        if (!dic) {
-            if (failure) failure([NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotParseResponse userInfo:nil]);
-            return;
+        ResponseModel *response = [ResponseModel new];
+        response.dataArr = songs;
+        success(response);
+    } failure:^(NSURLSessionDataTask *task, NSError *error) {
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)task.response;
+        if (http.statusCode == 429) {
+            [self pauseSearchForKuwo:kuwo response:http];
+            error = [NSError errorWithDomain:@"SongSearch" code:429 userInfo:nil];
         }
-        id arr = dic[@"abslist"];
-        ResponseModel *model = [[ResponseModel alloc] init];
-        model.dataArr = [NetworkManager dictionaryRows:arr];
-        success(model);
-    } failure:^(NSURLSessionDataTask * _Nullable task, NSError * _Nonnull error) {
         failure(error);
     }];
 }

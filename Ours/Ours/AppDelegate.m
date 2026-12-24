@@ -7,42 +7,12 @@
 
 #import "AppDelegate.h"
 #import "LanuchManager.h"
-#import "PlayerVC.h"
 
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     [LanuchManager launch];
-    [application beginReceivingRemoteControlEvents];
     return YES;
-}
-
-#pragma mark - 远程控制事件监听
-- (BOOL)canBecomeFirstResponder {
-    return YES;
-}
-
-//锁屏页面按钮回调
-- (void)remoteControlReceivedWithEvent:(UIEvent *)event {
-    switch (event.subtype) {
-        case UIEventSubtypeRemoteControlPlay:
-            [PlayVC resume];
-            break;
-        case UIEventSubtypeRemoteControlPause:
-            [PlayVC pause];
-            break;
-        case UIEventSubtypeRemoteControlTogglePlayPause:
-            [PlayVC playOrPause];
-            break;
-        case UIEventSubtypeRemoteControlNextTrack:
-            [PlayVC next];
-            break;
-        case UIEventSubtypeRemoteControlPreviousTrack:
-            [PlayVC previous];
-            
-        default:
-            break;
-    }
 }
 
 @end
